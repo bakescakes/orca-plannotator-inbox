@@ -26,6 +26,11 @@ const MAX_REMEMBERED = 500
 const HOST = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** Orca's agent ids whose Plannotator host name differs. Every other id is its own host name. */
 const RENAMED: Readonly<Record<string, string>> = { claude: 'claude-code', opencode2: 'opencode', omp: 'oh-my-pi' }
+/**
+ * Kept as Orca names them for an Orca build: every Orca build draws `mark:omp`, and those published
+ * before plugin 0.8.0 draw no `mark:oh-my-pi`. Standard Plannotator knows Oh My Pi as `oh-my-pi`.
+ */
+const ORCA_BUILD_KEEPS: ReadonlySet<string> = new Set(['omp'])
 /** The first Plannotator that keeps and draws `mark:<host>` faces itself, in either mode. */
 const MARK_FACES_SINCE = [0, 29, 4] as const
 
@@ -44,10 +49,13 @@ export function takesMarkFaces(features: readonly string[], version: string | nu
   return true
 }
 
-/** The face for one Orca agent id (`claude`, `codex`, …), or null when the id cannot name a host. */
-export function faceFor(provider: string | null): string | null {
+/**
+ * The face for one Orca agent id (`claude`, `codex`, …), or null when the id cannot name a host.
+ * `orcaBuild`: the Inbox is an Orca build of Plannotator (it lists `mark-faces`).
+ */
+export function faceFor(provider: string | null, orcaBuild = false): string | null {
   if (provider === null) return null
-  const host = RENAMED[provider] ?? provider
+  const host = orcaBuild && ORCA_BUILD_KEEPS.has(provider) ? provider : (RENAMED[provider] ?? provider)
   return HOST.test(host) ? `mark:${host}` : null
 }
 
@@ -71,7 +79,7 @@ export type FacesAvatars = { picture(bot: BotRef): Promise<PictureResult> }
 export type FaceChat = { agent: string; session: string; provider: string | null; bot?: BotRef | null }
 export type FacesReport = { ok: boolean; set: number; reason?: string }
 
-type Wanted = { session: string; mark: string | null; bot: BotRef | null }
+type Wanted = { session: string; provider: string | null; mark: string | null; bot: BotRef | null }
 
 /**
  * What this plugin set, at most MAX_REMEMBERED agents, the oldest forgotten first. A chat Orca has
@@ -121,12 +129,13 @@ export class FaceSync {
     for (const chat of chats) {
       const mark = faceFor(chat.provider)
       const bot = this.deps.avatars && chat.bot ? chat.bot : null
-      if ((mark || bot) && !wanted.has(chat.agent)) wanted.set(chat.agent, { session: chat.session, mark, bot })
+      if ((mark || bot) && !wanted.has(chat.agent)) wanted.set(chat.agent, { session: chat.session, provider: chat.provider, mark, bot })
     }
     if (wanted.size === 0) return { ok: true, set: 0 }
     const { inbox, store } = this.deps
     const features = await inbox.orcaFeatures()
     if (!features.includes(FACES_FEATURE) && !takesMarkFaces(features, (await inbox.health()).version)) return { ok: true, set: 0, reason: 'standard Plannotator' }
+    if (features.includes(FACES_FEATURE)) for (const want of wanted.values()) want.mark = faceFor(want.provider, true)
     const { serverSession, faces } = await inbox.agentFaces()
     if (serverSession === null) return { ok: false, set: 0, reason: 'the Inbox named no server session' }
     const mine = await this.remembered()
