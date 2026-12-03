@@ -63,6 +63,9 @@ test('every Orca agent id maps to a mark; ids that cannot name a host map to non
   for (const id of ['pi', 'cursor', 'grok', 'antigravity', 'copilot', 'kimi', 'gemini']) assert.equal(faceFor(id), `mark:${id}`)
   // Orca's `omp` is Plannotator's Oh My Pi (`INBOX_OH_MY_PI_RUNTIME`).
   assert.equal(faceFor('omp'), 'mark:oh-my-pi')
+  // An Orca build keeps Orca's `omp`: builds published before plugin 0.8.0 draw only that.
+  assert.equal(faceFor('omp', true), 'mark:omp')
+  assert.equal(faceFor('claude', true), 'mark:claude-code')
   assert.equal(faceFor(null), null)
   assert.equal(faceFor('Bad Id'), null)
   assert.equal(faceFor('../x'), null)
@@ -131,6 +134,13 @@ test('standard Plannotator from 0.29.4 takes mark faces itself: each chat gets i
     assert.deepEqual(report, { ok: true, set: 2 }, version)
     assert.deepEqual(t.sets.map((set) => [set.agent, set.face]), [['claude_1', 'mark:claude-code'], ['omp_1', 'mark:oh-my-pi']])
   }
+})
+
+test('an Orca build keeps Orca’s `omp` for Oh My Pi: builds published before plugin 0.8.0 draw only that', async () => {
+  const t = inbox({ features: ['mark-faces'] })
+  const report = await new FaceSync({ inbox: t.api, store: memoryStore() }).tick([{ agent: 'omp_1', session: 'omp_1', provider: 'omp' }])
+  assert.deepEqual(report, { ok: true, set: 1 })
+  assert.deepEqual(t.sets.map((set) => [set.agent, set.face]), [['omp_1', 'mark:omp']])
 })
 
 test('which Inboxes take mark faces: the Orca build’s feature, or the version', () => {
