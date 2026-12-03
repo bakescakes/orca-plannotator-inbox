@@ -217,8 +217,8 @@
       ],
       [
         "{bun}",
-        "apps/guides-show/build/sync-manifest.ts",
-        "--if-missing"
+        "run",
+        "postinstall"
       ]
     ],
     "check": [

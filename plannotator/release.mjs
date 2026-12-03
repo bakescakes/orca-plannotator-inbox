@@ -217,7 +217,7 @@ export function mainVerdict(dir, { head, base, upstream, run }) {
     const error = plain(check.error ?? "orca-build: failed");
     // An edit that does not fit (3) or a check or gate that fails on the edited source (4) is a break; anything else
     // (a download, the checkout, the runner) says nothing about the edits.
-    const edits = check.exit === 3 || (check.exit === 4 && !/\binstall\b|sync-manifest|could not start/.test(error));
+    const edits = check.exit === 3 || (check.exit === 4 && !/\binstall\b|postinstall|sync-manifest|could not start/.test(error));
     kind = edits ? "broken" : "unknown";
     line = error;
   } else if (Array.isArray(check.omitted) && check.omitted.length > 0) {
