@@ -164,6 +164,7 @@ export async function start(orca: OrcaWorkerApi, overrides: Partial<Runtime> = {
     home: runtime.home,
     env: runtime.env,
     launcher: launcherPath(runtime.sharedDir),
+    orcaProfile: runtime.engine.profile ?? null,
     store,
     ...runtime.connect
   }

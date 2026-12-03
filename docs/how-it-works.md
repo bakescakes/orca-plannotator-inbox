@@ -214,12 +214,21 @@ off, Connect first has Plannotator turn it on with its own setup step, `plannota
 Three agents get the plugin's own writer instead, because the launcher needs something
 Plannotator's connector does not do for them:
 
-- Plannotator writes no entry for Claude Code and relies on its own Claude Code plugin.
+- Plannotator writes no entry for Claude Code and relies on its own Claude Code plugin. Orca can
+  run Claude chats under its own Claude accounts, each with its own settings folder
+  (`<Orca profile>/claude-profiles/<id>/home`, given to the chat as `CLAUDE_CONFIG_DIR`). Connect
+  writes the entry there for every account, as well as in the default `~/.claude.json` (or
+  `$CLAUDE_CONFIG_DIR`) when Claude Code has created it, so a chat finds it whichever account
+  it runs under. Disconnect takes each one back.
 - Codex passes an MCP server no environment unless each variable is listed, and the launcher needs
   the chat's variables. The plugin lists them by name, never by value.
 - OpenCode's settings are JSON with comments, which Plannotator does not edit; it connects
   OpenCode only through its OpenCode plugin. The plugin edits the one entry and keeps every
-  comment.
+  comment. OpenCode 2 reads servers only from `mcp.servers` and ignores one written directly
+  under `mcp`. It is recognized by a settings file that already has `mcp.servers`, or else by
+  `opencode --version`. There the entry goes in `mcp.servers.plannotator-inbox` with no `enabled`
+  key, and an entry an earlier Connect left directly under `mcp` is removed. OpenCode 1 keeps
+  the entry directly under `mcp`.
 
 The panel lists these three, then every other agent Plannotator found on this computer. It reads
 that list from the running Inbox when you press **Refresh** and after a connect, never on a
