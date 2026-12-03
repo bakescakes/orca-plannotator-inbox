@@ -26,8 +26,8 @@ Then, in Orca:
    with its own `plannotator inbox --open`. See
    [Which agents are connected](docs/how-it-works.md#which-agents-are-connected).
 3. Start a new chat. Connections apply to chats started afterwards.
-4. The panel asks once whether to use the Orca build of Plannotator, which lets the Inbox start
-   and stop Orca chats. Press **Use it** or **Not now**; replies reach your chats either way.
+4. The panel asks once whether to use the Orca build of Plannotator, which shows each agent's
+   icon in the Inbox. Press **Use it** or **Not now**; replies reach your chats either way.
 
 The status bar shows an **Inbox** item; pressing it opens the Inbox window.
 
@@ -35,8 +35,8 @@ The status bar shows an **Inbox** item; pressing it opens the Inbox window.
 
 - Your answer goes back to the chat that asked, once. If it cannot be delivered, it stays in the
   Inbox and the plugin's panel says why.
-- From the Inbox you can start a new Orca chat on a thread, stop one, resume it, and bring it
-  forward in Orca.
+- To start new agents from the Inbox as Orca chats, choose Orca under **Start new agents in** in
+  the Inbox's Settings → Agents (Plannotator 0.29.9 or later). Plannotator does this itself.
 - Each message from an Orca chat ends with an **Open in Orca** link that brings that chat forward.
 - Each Orca chat shows the icon of the agent it runs, and a bot's chat shows the bot's picture.
 - Inbox projects get the icon of their Orca repository.
@@ -48,8 +48,9 @@ The status bar shows an **Inbox** item; pressing it opens the Inbox window.
 
 ## The Orca build of Plannotator
 
-Starting, stopping and opening Orca chats from the Inbox, and the per-agent icons, need a build of
-Plannotator with a few small changes for Orca. The panel asks once before anything is downloaded.
+The Inbox's own update progress, and agent icons before Plannotator 0.29.4 (and for Copilot,
+OMP, Antigravity and Kimi chats after it), need a build of Plannotator with a few small changes
+for Orca. The panel asks once before anything is downloaded.
 After **Use it**, the plugin downloads the build from this repository's releases, checks its size
 and SHA-256 before using it, and keeps it on the version of the Plannotator installed on your
 computer. It is the same Plannotator release with those changes,
@@ -67,8 +68,8 @@ own Plannotator is used as it is, and replies still come back to the chat that a
 | Notify when a reply needs you | on | A desktop notification when a reply is blocked. |
 | Add an "Open in Orca" link to Inbox messages | on | Off: no link is added and the listener does not run. |
 | Use Orca's repository icons as project pictures | on | Off: project pictures are left alone. |
-| Show each Orca chat with its agent's icon | on | A bot's chat with the bot's picture. Off: agent icons are left alone. Needs the Orca build. |
-| Use the Orca build of Plannotator | on | Off: nothing is downloaded, and your own Plannotator is used as it is. Start, Stop and Resume from the Inbox need it on. |
+| Show each Orca chat with its agent's icon | on | A bot's chat with the bot's picture. Off: agent icons are left alone. Needs Plannotator 0.29.4 or later, or the Orca build. |
+| Use the Orca build of Plannotator | on | Off: nothing is downloaded, and your own Plannotator is used as it is. |
 | Only these projects | empty | One folder per line. Empty: every project. |
 | Plannotator data folder | empty | Empty follows Plannotator: `PLANNOTATOR_DATA_DIR`, then `~/.plannotator`. When set, Orca chats send to that Inbox too, unless the agent's own environment names a folder. |
 | Orca CLI path | empty | Empty uses the CLI inside this Orca. |
@@ -87,11 +88,9 @@ Commands: **Open Inbox**, **Show Status**, **Connect Agents**, **Disconnect Agen
 - In the chat, Orca shows a reply as mail from "an agent" with a "?" icon. The subject says what
   arrived, such as `Inbox reply: <thread name>`.
 - Between a Plannotator release and its Orca build (minutes to hours), and sometimes after a
-  login, the Inbox runs standard Plannotator. Until it moves to the Orca build, Start, Stop and
-  Open in Orca are missing from the Inbox and per-agent icons are not shown.
+  login, the Inbox runs standard Plannotator. Until it moves to the Orca build, the Orca
+  additions, such as update progress in the Inbox, are missing.
 - Use the plugin in one Orca profile at a time.
-- On Windows, Start, Stop and Resume from the Inbox are off unless you switch them on in
-  Plannotator, and they have not been tested inside Orca there.
 
 The full list is in [Limits](docs/limits.md).
 

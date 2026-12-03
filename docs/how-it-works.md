@@ -16,7 +16,7 @@ links, pictures and icons, bots, waiting chats, and how agents are connected and
 | Pictures | `src/presentation.ts` | Gives an Inbox project the icon of its Orca repository. |
 | Agent icons | `src/faces.ts`, `src/bot-avatars.ts`, `src/png.ts` | Gives each Orca chat the icon of the agent it runs, and a bot's chat the bot's own picture. |
 | Orca build | `src/build-store.ts`, `~/.orca-plannotator-inbox/plannotator-update` | Downloads, checks, installs and updates the Orca build of Plannotator, and keeps the Inbox on it. |
-| Bridge | `src/bridge.ts`, `src/lifecycle.ts`, `bin/session.cjs` | What the Orca build calls to start, stop, resume and open Orca chats. |
+| Bridge | `src/bridge.ts`, `src/lifecycle.ts`, `bin/session.cjs` | Orca's connection health and projects for the Orca build. Orca builds published before Plannotator started agents in Orca itself (0.29.9) also call it to start, stop, resume and open Orca chats. |
 
 ## How a reply is delivered
 
@@ -84,14 +84,17 @@ an empty picture or replaces one it set itself, so a picture you choose in the I
 
 ## Agent icons
 
-In the Inbox every Orca chat has the same host, Orca. With the Orca build, the worker gives each
-chat the mark of the agent it runs (Claude Code, Codex, OpenCode, Pi, Cursor, Grok, Antigravity,
-Copilot and the others Orca can run), through the Inbox's own face picker route. A face you chose
-yourself is never replaced, and standard Plannotator is never sent one.
+In the Inbox every Orca chat has the same host, Orca. With Plannotator 0.29.4 or later, or the
+Orca build, the worker gives each chat the mark of the agent it runs (Claude Code, Codex,
+OpenCode, Pi, Cursor, Grok, Antigravity, Copilot and the others Orca can run; Orca's OMP is
+Plannotator's Oh My Pi), through the Inbox's own face picker route. Plannotator draws the marks it
+knows; the Orca build adds Copilot, OMP, Antigravity and Kimi, which Plannotator alone shows with
+its neutral icon. A face you chose yourself is never replaced, and Plannotator before 0.29.4 is
+never sent one.
 
 ## Bot pictures
 
-With the Orca build, a bot's chat shows the bot's picture from Orca in place of its agent's mark,
+With Plannotator 0.29.4 or later, or the Orca build, a bot's chat shows the bot's picture from Orca in place of its agent's mark,
 wherever the Inbox draws that chat's agent icon: the sidebar's Agents list, the author of its
 messages, its threads' rows. Two bots that run the same agent look as different as they do in
 Orca. Only a chat in the bot's own home gets it (see [Orca bots](#orca-bots)); a chat in a
@@ -119,8 +122,8 @@ to anywhere else gives no picture.
 
 It gives the picture to the Inbox the way "Your own…" in the face picker does
 (`POST /api/inbox/agent-icons`) and sets the chat's face to it (`own:<sha256>`). As with agent
-marks, a face you chose for the chat yourself is never replaced, and standard Plannotator is sent
-nothing. Choosing **Agent** in the picker counts as your choice too: a later picture from Orca
+marks, a face you chose for the chat yourself is never replaced, and Plannotator before 0.29.4 is
+sent nothing. Choosing **Agent** in the picker counts as your choice too: a later picture from Orca
 does not undo it.
 
 Nothing of Orca's artwork is in this plugin: a mascot is read at run time from the Orca installed
@@ -146,8 +149,8 @@ A bot's chats (every chat in its home) take replies like any other chat, the sam
 to that chat's own address, never to another chat of the bot. Orca's `worktree ps` marks a bot's
 home (`bot`, `botHome`), and the plugin names its chats from that alone: `Name (Claude bot)` as
 the author in the Inbox, and the same in the panel's list of chats, on a reply that needs you, and
-in the plugin's log. A chat in a workspace only nested under a bot is an ordinary chat. With the
-Orca build, a bot's chat shows the bot's own picture as its icon (see
+in the plugin's log. A chat in a workspace only nested under a bot is an ordinary chat. With
+Plannotator 0.29.4 or later, or the Orca build, a bot's chat shows the bot's own picture as its icon (see
 [Bot pictures](#bot-pictures)).
 
 Orca takes mail to a bot's chat as a request to that bot: it keeps the sender, the address and the
@@ -181,11 +184,7 @@ Limits of the waiting mark:
   fails, or nothing pending in what it reads), it shows nothing rather than guess.
 - A wait held by a child agent the chat started, not by the chat itself, shows nothing.
 - The Inbox draws no Agents-list mark for a chat it started itself (Start in a thread); it shows
-  such a chat's state on the thread's run line instead. With the Orca build, a chat started from
-  the Inbox that holds a permission prompt reads "waiting on a permission prompt" there, with
-  **Open in Orca**, and its thread moves to the ones stopped on you. An Orca build from before
-  this shows no line for it. A question in such a chat shows nothing on the run line:
-  Plannotator's words there are for a permission prompt only.
+  such a chat's state on the thread's run line instead, in Plannotator's own words.
 
 ## Which agents are connected
 

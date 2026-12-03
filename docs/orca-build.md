@@ -3,8 +3,8 @@
 This page covers the Orca build of Plannotator: what it is, how the plugin installs, uses and
 updates it, and what happens while it is missing.
 
-Standard Plannotator can take messages from an Orca chat, but it cannot start, stop or resume one,
-or show which agent each chat runs. The Orca build adds that. It is the Plannotator release of the
+Standard Plannotator can take messages from an Orca chat, but it cannot show which agent each
+chat runs, or follow the plugin's updater in its update display. The Orca build adds that. It is the Plannotator release of the
 same number with the changes under [`plannotator/`](../plannotator/) applied, built by this
 repository's public CI for macOS, Linux and Windows, and published on its Releases page with a
 checksum for each file.
@@ -12,7 +12,7 @@ checksum for each file.
 On a new install the panel asks once, before anything is downloaded: **Use it** or **Not now**.
 **Not now** switches off **Use the Orca build of Plannotator** in Settings, which is also where
 to change your mind later. With it off nothing is downloaded, and your own Plannotator is used as
-it is. Start, Stop and Resume from the Inbox need it on. Where the plugin already keeps an Orca
+it is. Where the plugin already keeps an Orca
 build, an update of the plugin does not ask.
 
 ## Plannotator owns its updates
@@ -69,10 +69,9 @@ If the Orca build of the new release is published, the Inbox restarts on it. It 
 answer within 30 seconds, or the one before it is put back.
 
 If it is not published yet, the Inbox restarts on the Plannotator you updated to, without the
-Orca additions: no Start, Stop or Open in Orca from the Inbox, and no per-agent icons. Replies
-still reach your chats. The panel says "Plannotator 0.28.67 is in use. Its Orca build is not
-published yet, so the Orca additions (Start, Stop and Open in Orca from the Inbox, and per-agent
-icons) are missing until it is; the Inbox moves to it by itself.", the worker looks every 15
+Orca additions, such as update progress in the Inbox (agent icons show from Plannotator 0.29.4).
+Replies still reach your chats. The panel says "Plannotator 0.28.67 is in use. Its Orca build is
+not published yet, so the Orca additions (such as update progress in the Inbox) are missing until it is; the Inbox moves to it by itself.", the worker looks every 15
 minutes, and when the build arrives the Inbox restarts on it.
 
 CI looks for a new Plannotator release four times an hour, but GitHub starts scheduled runs when
@@ -96,16 +95,20 @@ publishes a build without that group, and only its feature is missing: the rest 
 as usual. Its `manifest.json` lists what it serves (`features`) and the groups it leaves out
 (`omitted`); manifests without these lists are full builds.
 
-The panel says in one line what a reduced build lacks, such as per-agent icons, or starting and
-stopping chats from the Inbox. While one is in use, the worker looks every 15 minutes, and
+The panel says in one line what a reduced build lacks, such as per-agent icons. While one is in use, the worker looks every 15 minutes, and
 installs the full build of the same version (`orca.2` after `orca.1`) as soon as it is published.
 
-## Start, Stop, Resume, Open
+## Starting agents in Orca
 
-The Orca build calls a listener the worker runs on `127.0.0.1`, with a key kept in
-`~/.orca-plannotator-inbox/bridge/`. A launch is recorded before Orca is asked, so a retry never
-starts a second chat. A chat you stopped takes no reply until you write to it again or resume it.
-Workspaces offered are limited to **Only these projects** when set.
+Plannotator starts new agents as Orca chats itself from 0.29.9: choose Orca under **Start new
+agents in** in the Inbox's Settings → Agents, or under **Starts in** on New message. It uses
+Orca's public CLI, and the Orca build leaves it as Plannotator has it.
+
+Orca builds published before that started, stopped, resumed and opened Orca chats through a
+listener the worker runs on `127.0.0.1`, with a key kept in `~/.orca-plannotator-inbox/bridge/`.
+The worker still answers those builds: a launch is recorded before Orca is asked, so a retry never
+starts a second chat, and a chat stopped there takes no reply until you write to it again or
+resume it. Newer builds use the listener only for Orca's connection health and projects.
 
 ## License
 

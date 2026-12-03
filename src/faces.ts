@@ -1,6 +1,7 @@
 // Agent icons. In the Inbox every Orca chat has the host `orca`, so by itself each one would show
-// the same neutral icon. The Orca build of Plannotator accepts a face `mark:<host>`: "draw this
-// agent with that host's own mark". This module gives each Orca chat the mark of the agent it runs
+// the same neutral icon. Plannotator from 0.29.4 (backnotprop/plannotator#3568), and the Orca build
+// of Plannotator with its `mark-faces` feature, accept a face `mark:<host>`: "draw this agent with
+// that host's own mark". This module gives each Orca chat the mark of the agent it runs
 // (Claude Code, Codex, OpenCode, …), through the same route the Inbox's own face picker uses.
 //
 // A bot's chat (one in a bot's home) gets the bot's own picture from Orca instead (src/bot-avatars.ts),
@@ -10,7 +11,7 @@
 //
 // It never replaces a face a person chose: it writes only where the Inbox keeps no face and this
 // plugin never set one (once it has, no face means the person chose "Agent"), or over the face it
-// wrote itself. Standard Plannotator does not know `mark:` faces, so nothing is sent to it.
+// wrote itself. Plannotator before 0.29.4 does not know `mark:` faces, so nothing is sent to it.
 import { InboxRefused } from './inbox'
 import type { KeyValue } from './ledger'
 import type { BotRef } from './bot-avatars'
@@ -24,7 +25,24 @@ const MAX_PER_PASS = 20
 const MAX_REMEMBERED = 500
 const HOST = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** Orca's agent ids whose Plannotator host name differs. Every other id is its own host name. */
-const RENAMED: Readonly<Record<string, string>> = { claude: 'claude-code', opencode2: 'opencode' }
+const RENAMED: Readonly<Record<string, string>> = { claude: 'claude-code', opencode2: 'opencode', omp: 'oh-my-pi' }
+/** The first Plannotator that keeps and draws `mark:<host>` faces itself, in either mode. */
+const MARK_FACES_SINCE = [0, 29, 4] as const
+
+/**
+ * Whether this Inbox takes `mark:<host>` faces: an Orca build that lists `mark-faces`, or any Plannotator
+ * from 0.29.4. An unknown version takes none.
+ */
+export function takesMarkFaces(features: readonly string[], version: string | null): boolean {
+  if (features.includes(FACES_FEATURE)) return true
+  const parts = version ? /^(\d+)\.(\d+)\.(\d+)/.exec(version) : null
+  if (!parts) return false
+  for (let i = 0; i < 3; i++) {
+    const part = Number(parts[i + 1])
+    if (part !== MARK_FACES_SINCE[i]) return part > MARK_FACES_SINCE[i]!
+  }
+  return true
+}
 
 /** The face for one Orca agent id (`claude`, `codex`, …), or null when the id cannot name a host. */
 export function faceFor(provider: string | null): string | null {
@@ -37,6 +55,8 @@ export type FaceEntry = { face: string; sessions: string[] }
 export type FacesInbox = {
   /** The features the Orca build reports; [] for standard Plannotator. */
   orcaFeatures(timeoutMs?: number): Promise<string[]>
+  /** The Inbox's own version (`GET /api/inbox/health`). */
+  health(): Promise<{ version: string | null }>
   agentFaces(timeoutMs?: number): Promise<{ serverSession: string | null; faces: Record<string, FaceEntry> }>
   setAgentFace(agent: string, face: string, serverSession: string, timeoutMs?: number): Promise<void>
   /** Keeps a picture for agents' icons and answers its id (the SHA-256 of its bytes). */
@@ -105,7 +125,8 @@ export class FaceSync {
     }
     if (wanted.size === 0) return { ok: true, set: 0 }
     const { inbox, store } = this.deps
-    if (!(await inbox.orcaFeatures()).includes(FACES_FEATURE)) return { ok: true, set: 0, reason: 'standard Plannotator' }
+    const features = await inbox.orcaFeatures()
+    if (!features.includes(FACES_FEATURE) && !takesMarkFaces(features, (await inbox.health()).version)) return { ok: true, set: 0, reason: 'standard Plannotator' }
     const { serverSession, faces } = await inbox.agentFaces()
     if (serverSession === null) return { ok: false, set: 0, reason: 'the Inbox named no server session' }
     const mine = await this.remembered()

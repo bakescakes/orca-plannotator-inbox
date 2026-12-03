@@ -309,7 +309,7 @@ test('a release with no Orca build yet: the Inbox runs the Plannotator installed
     assert.deepEqual(plain.waiting, { version: '0.28.67' })
     assert.equal(
       plain.detail,
-      'Plannotator 0.28.67 is in use. Its Orca build is not published yet, so the Orca additions (Start, Stop and Open in Orca from the Inbox, and per-agent icons) are missing until it is; the Inbox moves to it by itself.'
+      'Plannotator 0.28.67 is in use. Its Orca build is not published yet, so the Orca additions (such as update progress in the Inbox) are missing until it is; the Inbox moves to it by itself.'
     )
     assert.equal(b.current(), null, 'the launcher starts the Plannotator installed here')
     assert.equal(readJson(join(b.shared, 'plannotator', 'previous.json')).version, '0.28.66')

@@ -131,7 +131,7 @@ function waitingLine(build: BuildInfo): string {
   if (build.mode === 'orca-build') return `Plannotator ${waiting.version} is out. Its Orca build is not published yet; the Orca build of ${build.version} stays in use and updates by itself when it is.`
   // The updater's own sentence says why when a published build could not be used.
   if (build.detail?.startsWith(`Plannotator ${waiting.version} is in use`)) return build.detail
-  return `Plannotator ${waiting.version} is in use. Its Orca build is not published yet, so the Orca additions (Start, Stop and Open in Orca from the Inbox, and per-agent icons) are missing until it is; the Inbox moves to it by itself.`
+  return `Plannotator ${waiting.version} is in use. Its Orca build is not published yet, so the Orca additions (such as update progress in the Inbox) are missing until it is; the Inbox moves to it by itself.`
 }
 
 /** A reduced build: what it lacks, in one line. */
@@ -148,7 +148,7 @@ function Build({ build, server }: { build: BuildInfo; server: ServerMode | undef
   return (
     <Card
       title="Plannotator for Orca"
-      description="Plannotator with Orca support added: the Inbox can start, stop and resume Orca chats and shows each agent's icon. This plugin downloads it and keeps it up to date."
+      description="Plannotator with Orca support added: the Inbox shows each agent's icon and its update progress. This plugin downloads it and keeps it up to date. To start new agents as Orca chats, choose Orca under Start new agents in, in the Inbox's Settings → Agents."
     >
       <Stack gap="sm">
         <Row justify="between" align="center">

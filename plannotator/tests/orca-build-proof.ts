@@ -6,7 +6,6 @@
  * `mark:<host>` faces are kept and returned in both modes; the plugin's MCP command (1-3 absolute parts); imported
  * empty projects; the connection card's aggregate and features; the updater's state reaching the stock update model
  * (updating, failed with its sentence, rolled back, ready); Update now starting the updater with `--version`;
- * the launch hosts' bridge request shapes; a Stop Orca refuses reaching the run line as an error, not as stopped;
  * and a `mark:<host>` face drawing that host's mark.
  *
  * A reduced build: the build writes what it carries into packages/server/inbox-orca-build.ts (its features, and the
@@ -15,7 +14,7 @@
  * where it would change it: without `mark-faces`, none of its lines and not the Orca marks file are in the source, and a
  * `mark:<host>` face is kept or refused in both modes exactly as the source's own face pattern says (refused by a
  * Plannotator that does not know them; a Plannotator that has them itself, from upstream, keeps them as its own); without
- * `launch-hosts`, `update-state`, `update-detail`, `agents`, `projects` or `about-card`, their files and the lines
+ * `update-state`, `update-detail`, `agents`, `projects` or `about-card`, their files and the lines
  * they would change are not there, and the behaviour they would change is stock's.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -59,17 +58,12 @@ delete process.env.PLANNOTATOR_ORCA_MODE;
 delete process.env.PLANNOTATOR_ORCA_CONFIG;
 mkdirSync(join(root, "home"), { recursive: true });
 mkdirSync(join(root, "config"), { recursive: true });
-// Starting agents from the Inbox, switched on in so many words: Plannotator leaves it off on Windows until it is.
-writeFileSync(join(root, "config", "config.json"), JSON.stringify({ inboxLaunch: { enabled: true } }));
 
-// The inert bridge: catalog, health, status and the four lifecycle actions; every request's bearer is checked.
+// The inert bridge: catalog and health; every request's bearer is checked.
 const key = Buffer.alloc(32, 23);
 const project = join(root, "empty-project");
 mkdirSync(project, { recursive: true });
 let bearerOk = true;
-// Set: the bridge refuses a Stop with this sentence.
-let refuseStop: string | null = null;
-const actions: { path: string; body: any }[] = [];
 const bridge = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -79,17 +73,6 @@ const bridge = Bun.serve({
     if (url.pathname === "/api/lifecycle/catalog")
       return Response.json({ ok: true, version: 1, projects: [{ name: "Empty project", root: project }], workspaces: [{ folder: project, project: "Empty project", selector: "ws" }], providers: [{ id: "codex", name: "Codex" }, { id: "pi", name: "Pi" }], sessions: {} });
     if (url.pathname === "/api/health") return Response.json({ version: 1, level: "ready", fresh: true, connected: 1, conversations: 1, delivered: 0, waiting: 0, blocked: [] });
-    if (url.pathname === "/api/lifecycle/status") {
-      const session = url.searchParams.get("session");
-      return Response.json({ ok: true, version: 1, session, complete: true, launches: [{ session, state: "created", launchId: "launch_proof" }] });
-    }
-    const action = /^\/api\/lifecycle\/(start|stop|resume|open)$/.exec(url.pathname)?.[1];
-    if (action && request.method === "POST") {
-      const body = await request.json();
-      actions.push({ path: action, body });
-      if (action === "stop" && refuseStop) return Response.json({ ok: false, text: refuseStop });
-      return Response.json(action === "start" ? { ok: true, session: "orca_session_1", ref: "orca_session_1" } : { ok: true, state: "acknowledged" });
-    }
     return Response.json({ error: "unexpected" }, { status: 404 });
   },
 });
@@ -105,14 +88,14 @@ const { ORCA_BUILD } = await import(pathToFileURL(join(cwd, "packages/server/inb
 const features: string[] = [...ORCA_BUILD.features];
 const omitted: string[] = [...ORCA_BUILD.omitted];
 // The optional groups of the build's edits; those named for a feature carry exactly that feature.
-const FEATURE_GROUPS = ["launch-hosts", "update-state", "update-detail", "agents", "mark-faces"];
+const FEATURE_GROUPS = ["update-state", "update-detail", "agents", "mark-faces"];
 const OPTIONAL = [...FEATURE_GROUPS, "projects", "about-card"];
 for (const name of omitted) check(OPTIONAL.includes(name), "the build left out an unknown group: " + name);
 check(features.every((f) => FEATURE_GROUPS.includes(f)) && new Set(features).size === features.length, "the build lists unknown or repeated features: " + JSON.stringify(features));
 const on = (group: string) => !omitted.includes(group);
 for (const group of FEATURE_GROUPS) check(features.includes(group) === on(group), `feature ${group} and its group disagree: ` + JSON.stringify(ORCA_BUILD));
 check(on("update-state") || !on("update-detail"), "update-detail is in a build without update-state");
-const marksOn = on("mark-faces"), hostsOn = on("launch-hosts"), updatesOn = on("update-state"), detailOn = on("update-detail");
+const marksOn = on("mark-faces"), updatesOn = on("update-state"), detailOn = on("update-detail");
 const agentsOn = on("agents"), projectsOn = on("projects"), cardOn = on("about-card");
 const source = (path: string) => (existsSync(join(cwd, path)) ? readFileSync(join(cwd, path), "utf8") : "");
 // Without mark-faces, whether this Plannotator takes `mark:<host>` faces is its own: none of the group's lines are in.
@@ -284,51 +267,6 @@ try {
     check((await getJson(base, "/api/inbox/agent-faces")).faces.orca_session_1 === undefined, "Orca mode without mark-faces kept a face for the session");
   }
 
-  // The launch hosts: every Orca chat agent, and the bridge request shapes of Start, Stop, Resume and Open.
-  if (!hostsOn) {
-    check(!existsSync(join(cwd, "packages/server/inbox-orca-host.ts")) && !existsSync(join(cwd, "packages/inbox/orca-run-types.ts")), "the launch host files are in a build without launch-hosts");
-    stockWithout("launch-hosts", "packages/server/inbox-launch.ts", "routeHost", "open_in");
-    stockWithout("launch-hosts", "packages/server/inbox.ts", "createOrcaLaunchHosts");
-    stockWithout("launch-hosts", "packages/inbox/components/RunLine.tsx", "open_in", "Open in Orca");
-    result.hosts = "left out (stock)";
-  } else {
-  const { createOrcaLaunchHosts } = await import(pathToFileURL(join(cwd, "packages/server/inbox-orca-host.ts")).href);
-  const hosts = createOrcaLaunchHosts({ dataDir: data, bridge: { runStateOf: () => null } });
-  check(JSON.stringify(hosts.map((h: any) => h.agent).sort()) === JSON.stringify(["claude-code", "codex", "opencode", "pi"]), "launch hosts changed");
-  check(hosts.every((h: any) => h.routeHost === "orca" && h.connector === "Orca plugin"), "launch hosts' route or connector text changed");
-  const codex = hosts.find((h: any) => h.agent === "codex");
-  check((await codex.available([project])).ok === true, "codex in Orca not available for its workspace");
-  const launch = { id: "launch_proof", agent: "codex", folder: project, model: null, effort: null, session_ref: "orca_session_1" };
-  const started = await codex.start(launch, { name: "Proof", login: {}, source: { messageId: "msg_1", threadId: "thr_1" } });
-  check(started.ok === true && started.session === "orca_session_1", "start did not settle the Orca session");
-  await codex.stop("orca_session_1");
-  await codex.resume(launch);
-  await codex.open(launch);
-  const shape = (body: any) => Object.keys(body).sort().join(",");
-  check(actions.map((a) => a.path).join(",") === "start,stop,resume,open", "lifecycle actions out of order");
-  check(shape(actions[0]!.body) === "effort,folder,launchId,messageId,model,ownerAction,provider,reconcile,threadId", "start request shape changed");
-  check(actions[0]!.body.provider === "codex" && actions[0]!.body.ownerAction === true && actions[0]!.body.reconcile === false, "start request values changed");
-  for (const a of actions.slice(1)) check(shape(a.body) === "actionId,launchId,ownerAction,session" && a.body.launchId === "launch_proof", a.path + " request shape changed");
-  check(bearerOk, "a bridge request lacked the lowercase-hex bearer");
-
-  // The run line's own Stop: one Orca refuses is an error with Orca's sentence, never an answer that reads as
-  // stopped; one Orca accepts is answered as done.
-  const serverSession = (await getJson(base, "/api/inbox/health")).serverSession;
-  const post = (path: string, body: unknown) => fetch(base + path, { method: "POST", headers: same, body: JSON.stringify(body) });
-  const sent = await (await post("/api/inbox/messages", { serverSession, idempotency_key: "orca-build-proof-start", to: { launch: { agent: "codex", project_id: imported[0].id } }, body: "Proof." })).json();
-  check(typeof sent.launch?.id === "string", "the Inbox started no launch for Orca: " + JSON.stringify(sent).slice(0, 300));
-  const rootOf = async () => ((await getJson(base, "/api/inbox/threads/" + sent.thread_id)).thread?.messages ?? []).find((m: any) => m.id === sent.thread_id);
-  await until(rootOf, (m: any) => m?.launch?.session_ref === "orca_session_1" && m.to?.host === "orca", "the launch did not settle on the Orca chat");
-  refuseStop = "Orca kept the chat running.";
-  const refused = await post("/api/inbox/launch/" + sent.launch.id + "/stop", { serverSession });
-  const refusal = await refused.json();
-  check(refused.status >= 400 && refusal.code === "stop_unavailable" && refusal.error === refuseStop, "a Stop Orca refused read as stopped: " + JSON.stringify(refusal).slice(0, 300));
-  refuseStop = null;
-  const accepted = await post("/api/inbox/launch/" + sent.launch.id + "/stop", { serverSession });
-  // (No connection polls for this fixture's chat, so its run line is not read here; the real Orca test reads it.)
-  check(accepted.status === 200 && actions.filter((a) => a.path === "stop").length === 3, "a Stop Orca accepted was not answered as done: " + accepted.status);
-  result.hosts = { hosts: hosts.map((h: any) => h.agent), actions: actions.map((a) => a.path), refusedStop: "error" };
-  }
   // The agents route (orca-agents-proof.ts proves it) and the About card: their files and lines, or none.
   if (!agentsOn) {
     check(!existsSync(join(cwd, "packages/server/inbox-orca-agents.ts")), "the agents route file is in a build without agents");
@@ -338,6 +276,7 @@ try {
     check(!existsSync(join(cwd, "packages/inbox/components/OrcaConnection.tsx")), "the About card file is in a build without about-card");
     stockWithout("about-card", "packages/inbox/components/Updates.tsx", "OrcaConnection", "StockAboutPrivacy");
   } else check(source("packages/inbox/components/Updates.tsx").includes("<OrcaConnection />"), "the About card is not drawn");
+  check(bearerOk, "a bridge request lacked the lowercase-hex bearer");
   result.orca = { mcpCommand: "plugin's", imported: imported.length, features: card.features, omitted };
 
   // Without mark-faces, the source is stock's where that patch would change it.
@@ -364,7 +303,7 @@ try {
     const draw = (host: string, face: string) => renderToStaticMarkup(createElement(FaceOfMark, { host, face }));
     check(draw("orca", "mark:codex") === draw("codex", "agent"), "mark:codex is not Codex's own mark");
     check(draw("orca", "mark:copilot") !== draw("orca", "agent"), "mark:copilot drew the neutral mark");
-    for (const host of ["claude-code", "codex", "pi", "opencode", "cursor", "grok", "antigravity", "copilot", "kimi", "omp"])
+    for (const host of ["claude-code", "codex", "pi", "opencode", "cursor", "grok", "antigravity", "copilot", "kimi", "omp", "oh-my-pi"])
       check(draw("orca", "mark:" + host) !== draw("orca", "agent"), "mark:" + host + " drew the neutral mark");
     result.marks = "drawn";
   }

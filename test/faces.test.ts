@@ -1,20 +1,22 @@
-// Agent icons: each Orca chat gets the mark of the agent it runs, only on the Orca build, and never
-// over a face a person chose.
+// Agent icons: each Orca chat gets the mark of the agent it runs, on an Inbox that takes `mark:` faces
+// (the Orca build's `mark-faces`, or Plannotator from 0.29.4), and never over a face a person chose.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
-import { FaceSync, faceFor, type FaceEntry, type FacesAvatars, type FacesInbox } from '../src/faces'
+import { FaceSync, faceFor, takesMarkFaces, type FaceEntry, type FacesAvatars, type FacesInbox } from '../src/faces'
 import { InboxRefused } from '../src/inbox'
 import type { PictureResult } from '../src/presentation'
 import { memoryStore } from './fakes'
 
-function inbox(options: { features?: string[]; faces?: Record<string, FaceEntry>; serverSession?: string | null; icons?: boolean } = {}) {
+function inbox(options: { features?: string[]; version?: string | null; faces?: Record<string, FaceEntry>; serverSession?: string | null; icons?: boolean } = {}) {
   const faces: Record<string, FaceEntry> = { ...(options.faces ?? {}) }
   const sets: Array<{ agent: string; face: string; serverSession: string }> = []
   /** Every picture kept for agents, as its data URL, in order. */
   const icons: string[] = []
   const api: FacesInbox = {
     orcaFeatures: async () => options.features ?? ['mark-faces'],
+    // Standard Plannotator before mark faces, unless a test names a version.
+    health: async () => ({ version: options.version === undefined ? '0.29.3' : options.version }),
     agentFaces: async () => ({ serverSession: options.serverSession === undefined ? 'run-1' : options.serverSession, faces: structuredClone(faces) }),
     setAgentFace: async (agent, face, serverSession) => {
       sets.push({ agent, face, serverSession })
@@ -58,7 +60,9 @@ test('every Orca agent id maps to a mark; ids that cannot name a host map to non
   assert.equal(faceFor('codex'), 'mark:codex')
   assert.equal(faceFor('opencode2'), 'mark:opencode')
   assert.equal(faceFor('opencode'), 'mark:opencode')
-  for (const id of ['pi', 'cursor', 'grok', 'antigravity', 'copilot', 'kimi', 'omp', 'gemini']) assert.equal(faceFor(id), `mark:${id}`)
+  for (const id of ['pi', 'cursor', 'grok', 'antigravity', 'copilot', 'kimi', 'gemini']) assert.equal(faceFor(id), `mark:${id}`)
+  // Orca's `omp` is Plannotator's Oh My Pi (`INBOX_OH_MY_PI_RUNTIME`).
+  assert.equal(faceFor('omp'), 'mark:oh-my-pi')
   assert.equal(faceFor(null), null)
   assert.equal(faceFor('Bad Id'), null)
   assert.equal(faceFor('../x'), null)
@@ -108,11 +112,35 @@ test('when a person puts the agent’s own mark back, the plugin does not set it
   assert.equal(t.sets.length, 1)
 })
 
-test('standard Plannotator is never sent a mark face', async () => {
-  const t = inbox({ features: [] })
-  const report = await new FaceSync({ inbox: t.api, store: memoryStore() }).tick([{ agent: 'claude_1', session: 'claude_1', provider: 'claude' }])
-  assert.equal(report.set, 0)
-  assert.deepEqual(t.sets, [])
+test('standard Plannotator before 0.29.4, or of no known version, is never sent a mark face', async () => {
+  for (const version of ['0.29.3', '0.28.67', null, 'dev']) {
+    const t = inbox({ features: [], version })
+    const report = await new FaceSync({ inbox: t.api, store: memoryStore() }).tick([{ agent: 'claude_1', session: 'claude_1', provider: 'claude' }])
+    assert.deepEqual(report, { ok: true, set: 0, reason: 'standard Plannotator' }, String(version))
+    assert.deepEqual(t.sets, [])
+  }
+})
+
+test('standard Plannotator from 0.29.4 takes mark faces itself: each chat gets its agent’s mark', async () => {
+  for (const version of ['0.29.4', '0.29.17', '0.30.0', '1.0.0']) {
+    const t = inbox({ features: [], version })
+    const report = await new FaceSync({ inbox: t.api, store: memoryStore() }).tick([
+      { agent: 'claude_1', session: 'claude_1', provider: 'claude' },
+      { agent: 'omp_1', session: 'omp_1', provider: 'omp' }
+    ])
+    assert.deepEqual(report, { ok: true, set: 2 }, version)
+    assert.deepEqual(t.sets.map((set) => [set.agent, set.face]), [['claude_1', 'mark:claude-code'], ['omp_1', 'mark:oh-my-pi']])
+  }
+})
+
+test('which Inboxes take mark faces: the Orca build’s feature, or the version', () => {
+  assert.equal(takesMarkFaces(['mark-faces'], null), true)
+  assert.equal(takesMarkFaces(['agents', 'update-state'], '0.29.3'), false, 'an Orca build without the feature, before 0.29.4')
+  assert.equal(takesMarkFaces(['agents'], '0.29.4'), true, 'an Orca build without the feature, from 0.29.4')
+  assert.equal(takesMarkFaces([], '0.29.10'), true)
+  assert.equal(takesMarkFaces([], '0.28.99'), false)
+  assert.equal(takesMarkFaces([], '0.29.4-rc.1'), true)
+  assert.equal(takesMarkFaces([], ''), false)
 })
 
 test('a failure is reported, never thrown, and nothing is remembered as set', async () => {

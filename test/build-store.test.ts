@@ -177,7 +177,8 @@ test('while a release has no Orca build yet, or the build in use is reduced, the
   const record = JSON.parse(await readFile(storePaths(b.shared).current, 'utf8'))
   await privateJson(storePaths(b.shared).current, { ...record, features: ['agents', 'update-state', 'update-detail'], omitted: ['mark-faces', 'launch-hosts'] })
   const reduced = await store.status()
-  assert.deepEqual(reduced.reduced, { lacks: ['per-agent icons', 'starting and stopping chats from the Inbox'], omitted: ['mark-faces', 'launch-hosts'] })
+  // `launch-hosts` is a group the build no longer carries (Plannotator starts agents in Orca itself): not something it lacks.
+  assert.deepEqual(reduced.reduced, { lacks: ['per-agent icons'], omitted: ['mark-faces'] })
   await store.ensure()
   assert.deepEqual(runs[6], [])
 })
@@ -188,7 +189,8 @@ test('a reduced build is told by what its manifest leaves out', () => {
   assert.equal(reducedOf({ features: ['agents'], omitted: [] }), null)
   assert.deepEqual(reducedOf({ features: ['mark-faces', 'launch-hosts', 'agents'], omitted: ['update-state', 'update-detail'] }), { lacks: ['update progress in the Inbox'], omitted: ['update-state', 'update-detail'] })
   assert.deepEqual(reducedOf({ omitted: ['something-new'] }), { lacks: [], omitted: ['something-new'] }, 'no feature list: what is omitted, as named')
-  assert.deepEqual(Object.keys(FEATURE_WORDS).sort(), ['agents', 'launch-hosts', 'mark-faces', 'update-detail', 'update-state'])
+  assert.equal(reducedOf({ features: ['update-state', 'update-detail', 'agents', 'mark-faces'], omitted: ['launch-hosts'] }), null, 'a build that left out only the retired launch-hosts group is full')
+  assert.deepEqual(Object.keys(FEATURE_WORDS).sort(), ['agents', 'mark-faces', 'update-detail', 'update-state'])
 })
 
 test('a run in progress elsewhere counts as updating and is not started again', async () => {

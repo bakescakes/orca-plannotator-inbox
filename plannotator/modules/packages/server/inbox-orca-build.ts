@@ -4,6 +4,6 @@
  * `features`: what `GET /api/inbox/orca` serves. `omitted`: the optional groups of edits this build left out.
  */
 export const ORCA_BUILD: { readonly features: readonly string[]; readonly omitted: readonly string[] } = {
-  features: ["launch-hosts","update-state","update-detail","agents","mark-faces"],
+  features: ["update-state","update-detail","agents","mark-faces"],
   omitted: [],
 };

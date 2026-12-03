@@ -25,7 +25,8 @@ Against the real programs:
 PLANNOTATOR_E2E_BIN="$(command -v plannotator)" orca plugin test .
 
 # Bot pictures through a real Inbox, also in a throwaway HOME, with invented bots. With the Orca
-# build every picture form is kept, set and served back; with standard Plannotator nothing is sent.
+# build or Plannotator 0.29.4 or later every picture form is kept, set and served back; with an
+# older standard Plannotator nothing is sent.
 PLANNOTATOR_FACES_BIN=/path/to/plannotator orca plugin test .
 
 # Read-only checks against the running Orca; add a chat's session id to read its mailbox,

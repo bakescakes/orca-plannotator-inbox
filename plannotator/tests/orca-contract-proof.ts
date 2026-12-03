@@ -1,8 +1,7 @@
 /**
  * Orca build gate: the real edited Inbox routes in Orca mode against an inert fake bridge, including owner-only
  * tailnet access. Run with Bun in the edited source tree. A build that left out the `projects` group still imports the
- * catalog's projects (they are only not marked for the window); one without `launch-hosts` skips the launch host's
- * run-line checks (orca-build-proof.ts proves that source is stock).
+ * catalog's projects (they are only not marked for the window).
  */
 import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,realpathSync} from "node:fs";
 import {join} from "node:path";
@@ -66,7 +65,7 @@ globalThis.fetch=((input:any,init:any)=>{
   return realFetch(input,init);
 }) as typeof fetch;
 const {ORCA_BUILD}=await import(pathToFileURL(join(process.cwd(),"packages/server/inbox-orca-build.ts")).href);
-const projectsOn=!ORCA_BUILD.omitted.includes("projects"),hostsOn=!ORCA_BUILD.omitted.includes("launch-hosts");
+const projectsOn=!ORCA_BUILD.omitted.includes("projects");
 let server:any;
 try{
   const {startInboxServer}=await import(pathToFileURL(join(process.cwd(),"packages/server/inbox.ts")).href);
@@ -142,66 +141,9 @@ try{
   check(!existsSync(join(state,"update-attempt.json")),"Directory refresh queued an upgrade");
   check((await fetch(base+healthPath,{headers:headers()})).status===403,"Loopback accepted tailnet identity headers");
 
-  // Exercise the actual LaunchHost and run-line consumer, rather than merely
-  // checking that a null poll was emitted (upstream retains prior busy polls).
-  if(hostsOn){
-  const {createOrcaLaunchHosts}=await import(pathToFileURL(join(process.cwd(),"packages/server/inbox-orca-host.ts")).href);
-  const {inboxRunOf}=await import(pathToFileURL(join(process.cwd(),"packages/core/inbox-run-line.ts")).href);
-  let bridgeLive:any={busy:true,busySince:realNow()-1000,polls:2};
-  const host=createOrcaLaunchHosts({dataDir:data,bridge:{runStateOf:()=>bridgeLive}})[0];
-  const evidence=(hostState:any,live:any)=>({launch:{id:"launch_inert",agent:"codex",folder:project},project,now:realNow(),
-    startedAt:realNow()-120000,again:false,cliAvailable:true,live,turnWaiting:false,seenLive:true,host:hostState,
-    waitingSince:null,respawnFailed:null,stoppedByPersonAt:null,attachCommand:null});
-  nativeSessions.native_empty={busy:true,state:"working",workspaceId:"inert-workspace"};
-  let states=await host.sessions();
-  check(inboxRunOf(evidence(states!("native_empty"),host.live!("native_empty")) as any)?.state==="working","Known native work lost its run line");
-  for(const priorBusy of [true,false]){
-    Date.now=()=>realNow()+35000+(priorBusy?0:3000);
-    bridgeLive={busy:priorBusy,busySince:realNow()-1000,polls:3};
-    nativeSessions.native_empty={busy:null,state:"unknown",workspaceId:"inert-workspace"};
-    states=await host.sessions();const live=host.live!("native_empty");
-    check(states!("native_empty")!=="absent"&&(states!("native_empty") as any).status===null,"Proven empty chat became absent or idle");
-    check(live?.busy===null&&live.busySince===null,"Prior busy state survived a fresh native unknown");
-    check(inboxRunOf(evidence(states!("native_empty"),live) as any)===null,"Unknown native activity displayed working or ended");
-    for(const elapsed of [3000,9000]){
-      Date.now=()=>realNow()+35000+(priorBusy?0:20000)+elapsed;
-      const cachedLive=host.live!("native_empty");
-      check(cachedLive?.busy===null&&inboxRunOf(evidence(states!("native_empty"),cachedLive) as any)===null,"Cached native unknown reverted to working before engine refresh");
-    }
-  }
-  Date.now=()=>realNow()+80000;
-  nativeSessions.native_empty={busy:true,state:"working",workspaceId:"inert-workspace"};
-  bridgeLive={busy:true,busySince:realNow(),polls:4};states=await host.sessions();
-  check(inboxRunOf(evidence(states!("native_empty"),host.live!("native_empty")) as any)?.state==="working","A refreshed native working snapshot stayed unknown");
-  // A chat at a permission prompt (a newer plugin's catalog row): the run line says it waits on it, whether the chat
-  // polls busy or not (a turn stopped at a prompt polls busy:false).
-  for(const [step,polled] of [[1,false],[2,true]] as const){
-    Date.now=()=>realNow()+80000+step*5000;
-    bridgeLive={busy:polled,busySince:polled?realNow():null,polls:4+step};
-    nativeSessions.native_empty={busy:false,state:"waiting",workspaceId:"inert-workspace",waiting:"permission"};
-    states=await host.sessions();
-    const row=states!("native_empty") as any,live=host.live!("native_empty");
-    check(row!=="absent"&&row.status==="waiting"&&row.waitingFor==="permission","A native permission prompt did not reach the run line");
-    check(live?.busy===true,"A native chat at a permission prompt read as idle");
-    check(inboxRunOf(evidence(row,live) as any)?.state==="waiting_terminal","A native chat at a permission prompt did not show as waiting");
-  }
-  // Anything else (a question, an unknown word, an older plugin's row without it) reads exactly as before.
-  for(const [step,waiting] of [[3,"question"],[4,"bogus"],[5,undefined]] as const){
-    Date.now=()=>realNow()+80000+step*5000;
-    bridgeLive={busy:false,busySince:null,polls:10+step};
-    nativeSessions.native_empty={busy:false,state:"waiting",workspaceId:"inert-workspace",...(waiting?{waiting}:{})};
-    states=await host.sessions();
-    const row=states!("native_empty") as any,live=host.live!("native_empty");
-    check(row!=="absent"&&row.status==="idle"&&row.waitingFor===null,"A native row without a permission prompt changed its host state");
-    check(live?.busy===false,"A native row without a permission prompt changed the live state");
-    check(inboxRunOf(evidence(row,live) as any)===null,"An idle native chat without a permission prompt showed a line");
-  }
-  bridgeLive=null;
-  check(host.live!("native_empty")===null,"Native unknown invented a live bridge connection");
-  }
   console.log(JSON.stringify({ok:true,checks,localHealth:localResponse.status,ownerTailnetHealth:remoteResponse.status,
     guestHealth:403,crossSiteRefused:true,nonGetRefused:true,approvedEmptyProjects:imported(list).length,
-    phoneOnlyRefresh:true,privateBearerVerified:authorized,providerOrUpgradeActions:0,launchHost:hostsOn?"checked":"left out",projectsMarked:projectsOn}));
+    phoneOnlyRefresh:true,privateBearerVerified:authorized,providerOrUpgradeActions:0,projectsMarked:projectsOn}));
 }finally{
   Date.now=realNow;globalThis.fetch=realFetch;
   server?.stop();sidecar.stop(true);rmSync(root,{recursive:true,force:true});

@@ -43,7 +43,7 @@ export type EngineSettings = {
   projects?: readonly string[]
   /** Copy each Orca repository's icon to its Inbox project as its picture. Missing: on. */
   pictures?: boolean
-  /** Give each Orca chat its agent's icon in the Inbox (Orca build only). Absent: on. */
+  /** Give each Orca chat its agent's icon in the Inbox (Plannotator 0.29.4 or later, or the Orca build). Absent: on. */
   agentIcons?: boolean
 }
 export type EngineStatus = {

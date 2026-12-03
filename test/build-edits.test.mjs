@@ -242,9 +242,9 @@ test('the edit files are checked against the format', () => {
 
 test('the recipe: one required group, every other optional, and the features in the order the build serves them', () => {
   assert.deepEqual(RECIPE.groups.filter((g) => g.required).map((g) => g.name), ['orca-mode'])
-  assert.deepEqual(RECIPE.groups.flatMap((g) => g.features), ['launch-hosts', 'update-state', 'update-detail', 'agents', 'mark-faces'])
+  assert.deepEqual(RECIPE.groups.flatMap((g) => g.features), ['update-state', 'update-detail', 'agents', 'mark-faces'])
   const info = readFileSync(fileURLToPath(new URL('../plannotator/modules/packages/server/inbox-orca-build.ts', import.meta.url)), 'utf8')
-  assert.match(info, /features: \["launch-hosts","update-state","update-detail","agents","mark-faces"\]/)
+  assert.match(info, /features: \["update-state","update-detail","agents","mark-faces"\]/)
 })
 
 test('build.mjs --fit: a checkout the required group does not fit exits 3 and names every edit that does not fit', () => {
