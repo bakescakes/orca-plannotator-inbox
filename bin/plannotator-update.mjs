@@ -1182,7 +1182,7 @@ function safeList(folder) {
 }
 
 /** What the Orca build adds to the Inbox, in a person's words. */
-const ADDITIONS = 'Start, Stop and Open in Orca from the Inbox, and per-agent icons'
+const ADDITIONS = 'such as update progress in the Inbox'
 
 /** Whether the Inbox of `dataDir` answers as Plannotator in Orca mode. */
 async function servesOrcaMode(dataDir, fetchImpl = fetch) {

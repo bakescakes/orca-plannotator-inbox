@@ -47,18 +47,9 @@
       "features": []
     },
     {
-      "name": "launch-hosts",
-      "file": "edits/launch-hosts.json",
-      "sha256": "210c8a70ec948a5e0d6cbd75d4ed85ba9fe3eb5bdb58eaea993e288cf028ce95",
-      "required": false,
-      "features": [
-        "launch-hosts"
-      ]
-    },
-    {
       "name": "update-state",
       "file": "edits/update-state.json",
-      "sha256": "2a73e592f09c3ec16302f42f96008541b369ddba5ccf40c698527e6bfc8cb980",
+      "sha256": "80a7cc0c37dd80af10172188facd80bda1eda43bc8bb3abf15307ee237e459fd",
       "required": false,
       "features": [
         "update-state"
@@ -123,12 +114,6 @@
       "group": "projects"
     },
     {
-      "file": "modules/packages/inbox/orca-run-types.ts",
-      "target": "packages/inbox/orca-run-types.ts",
-      "sha256": "46b0cc39f92ec45599b725663fc5e3e4fb5c91bc3b07709c069ef60fb40e57d1",
-      "group": "launch-hosts"
-    },
-    {
       "file": "modules/packages/server/inbox-orca-agents.ts",
       "target": "packages/server/inbox-orca-agents.ts",
       "sha256": "7c20cfd0c498b529f8f59b57f343d95d232b989704056336faf90600af4dbc60",
@@ -137,14 +122,8 @@
     {
       "file": "modules/packages/server/inbox-orca-build.ts",
       "target": "packages/server/inbox-orca-build.ts",
-      "sha256": "5be4dcb8de2604279b4a20358794fc0b9f2afdc8574bd2cc1c2be7c9b0174b13",
+      "sha256": "afb4d5e3fac9a870e43f4dcb252b5670105fdc76b65b2e8175cb233378ec4afe",
       "generated": "build-info"
-    },
-    {
-      "file": "modules/packages/server/inbox-orca-host.ts",
-      "target": "packages/server/inbox-orca-host.ts",
-      "sha256": "ada75edd3164dfad8dde7f6896bef41a6c1d9761de2b4171e91a1d2bc6574e20",
-      "group": "launch-hosts"
     },
     {
       "file": "modules/packages/server/inbox-orca-surface.ts",
@@ -154,7 +133,7 @@
     {
       "file": "modules/packages/ui/components/inbox-thread/orca-marks.tsx",
       "target": "packages/ui/components/inbox-thread/orca-marks.tsx",
-      "sha256": "afa59ae6b3f92875f5d429b803f1d61bc9394b1558d923302edcaeffe003d518",
+      "sha256": "0374f2056a57680433fe333d66584d24b834a5369e35500af4aa45dd28a434b0",
       "group": "mark-faces"
     }
   ],
@@ -171,7 +150,7 @@
     {
       "file": "tests/orca-contract-proof.ts",
       "target": "tests/orca-contract-proof.ts",
-      "sha256": "0b7589a95c5ce3ab16afee1075a9b55b54d2b3bb8901186d77056d99ec04871d",
+      "sha256": "f0292ccd42b6019f55a353b6e9e36ceadb4d186e343a8dbd96c05104bafbd9f1",
       "run": [
         "{bun}",
         "tests/orca-contract-proof.ts"
@@ -180,7 +159,7 @@
     {
       "file": "tests/orca-build-proof.ts",
       "target": "tests/orca-build-proof.ts",
-      "sha256": "f8618eace6eaba76c3b3356a2b0e3db3ed83db7fff10fe42fb245e2b96077b57",
+      "sha256": "00e5fdd027524b48cef8dabf148ea47f8abacadc77f0933c56fffa264db3f27d",
       "run": [
         "{bun}",
         "tests/orca-build-proof.ts"
@@ -217,8 +196,8 @@
       ],
       [
         "{bun}",
-        "apps/guides-show/build/sync-manifest.ts",
-        "--if-missing"
+        "run",
+        "postinstall"
       ]
     ],
     "check": [

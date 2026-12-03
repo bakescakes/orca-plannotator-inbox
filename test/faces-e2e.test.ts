@@ -16,7 +16,7 @@ import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { BotAvatars, orcaAssetFolders, type BotRef } from '../src/bot-avatars'
-import { FaceSync, type FaceChat, type FacesAvatars } from '../src/faces'
+import { FaceSync, takesMarkFaces, type FaceChat, type FacesAvatars } from '../src/faces'
 import { InboxClient } from '../src/inbox'
 import { encodePng } from '../src/png'
 import { MAX_PICTURE_BYTES } from '../src/presentation'
@@ -111,8 +111,8 @@ test('a real Inbox takes each bot picture, lists the chat’s face as own:<sha25
     const store = memoryStore()
     const sync = () => new FaceSync({ inbox, store, avatars }).tick(chats)
 
-    if (!features.includes('mark-faces')) {
-      // Standard Plannotator: nothing is sent, and no bot is read.
+    if (!takesMarkFaces(features, (await inbox.health()).version)) {
+      // Standard Plannotator before mark faces (0.29.4): nothing is sent, and no bot is read.
       assert.deepEqual(await sync(), { ok: true, set: 0, reason: 'standard Plannotator' })
       assert.deepEqual(reads, [])
       const listed = await inbox.agentFaces()

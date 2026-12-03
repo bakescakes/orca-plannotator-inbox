@@ -1,7 +1,7 @@
 # The Orca build of Plannotator
 
 The Orca plugin can run Plannotator's Inbox as an Orca build: stock Plannotator from its official release tag,
-plus small edits to Plannotator's own files, kept in eight groups (one per feature), and eight added files. This
+plus small edits to Plannotator's own files, kept in seven groups (one per feature), and six added files. This
 folder holds them, the gates that admit a build, and the build and release scripts CI uses
 (`.github/workflows/orca-build.yml`, and the daily look at upstream's `main` in `orca-build-main.yml`).
 
@@ -37,10 +37,6 @@ In Orca mode (each item names its group of edits; see [Groups](#groups)):
     `PLANNOTATOR_INBOX_CONNECT` is off (`env`) or a test runs outside a temporary home (`sandbox`).
   - What the route remembers is in `<data dir>/inbox/orca-agents.json`. It writes agent files only through
     Plannotator's own helpers, so their safety checks still apply.
-- **Launch hosts** (`launch-hosts`). Claude Code, Codex, OpenCode and Pi start, stop, resume and open as Orca chats through the
-  plugin's bridge. Their run line says "Open in Orca". A Stop or Open that Orca refuses shows Orca's reason on
-  the run line, and the chat does not read as stopped. A chat whose catalog row says `"waiting": "permission"`
-  (it holds a permission prompt in Orca) reads "waiting on a permission prompt"; any other value is ignored.
 - **Updates** (`update-state`, and `update-detail` for the failure sentence).
   - Update now, the sidebar button and Settings → About run the Orca build updater (`upgradeCommand` with
     `--version x.y.z`).
@@ -52,7 +48,7 @@ In Orca mode (each item names its group of edits; see [Groups](#groups)):
   - Rows for the host `orca` read "Orca".
   - A face `mark:<host>`, saved through the existing `POST /api/inbox/agent-faces`, draws that host's own mark and
     animated rig. The plugin uses this to show each Orca chat as the agent it runs.
-  - Copilot, OMP, Antigravity and Kimi get marks too (`orca-marks.tsx`).
+  - Copilot, OMP (Plannotator's `oh-my-pi`), Antigravity and Kimi get marks too (`orca-marks.tsx`).
   - Settings → Rows → Agent icons "From the project name" never turns a `mark:<host>` face into the project's tile.
   - A build without this group lacks the `mark-faces` feature, so the plugin sets no `mark:<host>` faces. Up to
     0.29.3 it also refuses them, as stock Plannotator does.
@@ -71,7 +67,7 @@ In Orca mode (each item names its group of edits; see [Groups](#groups)):
 | antigravity | `mark:antigravity` |
 | copilot | `mark:copilot` |
 | kimi | `mark:kimi` |
-| omp | `mark:omp` |
+| omp | `mark:oh-my-pi` (Plannotator's Oh My Pi; `mark:omp` from older plugins draws the same) |
 
 The config file must be owner-only JSON:
 
@@ -98,7 +94,6 @@ passed upstream's tests and the remaining gates, and served the shorter `feature
 | Group | Required | Feature | A build without it |
 |---|---|---|---|
 | `orca-mode` | yes | none | Is not an Orca build. This group creates the Orca surface the other groups hook into (the config, `orcaMode()`), wakes the plugin's bridge (Plannotator after 0.29.3 wakes a polling Orca chat itself, in either mode), writes `mcpCommand` on every MCP connect path, and serves `GET /api/inbox/orca`, where the plugin reads `features`. Without it, agents would run Plannotator directly and replies could not come back into Orca chats, and the plugin could not tell the binary from stock. So it cannot be left out: when it no longer fits, nothing is published. |
-| `launch-hosts` | no | `launch-hosts` | Starts agents as stock Plannotator does, not as Orca chats. The panel says the build lacks starting and stopping chats from the Inbox. |
 | `update-state` | no | `update-state` | Shows the stock update display. The Orca build is not at the install script's path, so stock Plannotator calls it a copy that cannot update itself and never runs its installer. The plugin's worker still updates the build. |
 | `update-detail` | no, needs `update-state` | `update-detail` | Shows the stock sentence when an update fails. Left out with `update-state`, since the sentence comes from the state that group reads. |
 | `agents` | no | `agents` | Has no agents route. The plugin treats it as an older Orca build: Connect still writes the launcher through `orca-mode`, but cannot list, move or take back entries, and the panel says so. |
@@ -108,6 +103,11 @@ passed upstream's tests and the remaining gates, and served the shorter `feature
 
 `projects` and `about-card` carry no feature because the plugin never acts on them; `manifest.json` still names them in
 `omitted` when they are left out.
+
+Starting agents in Orca is Plannotator's own since 0.29.9: Settings → Agents → "Start new agents in" → Orca, and
+"Starts in" on New message, through Orca's public CLI. The build used to carry a `launch-hosts` group that started,
+stopped, resumed and opened agents as Orca chats through the plugin's bridge; it was removed, and no build lists
+`launch-hosts` any more. The plugin's bridge still answers those requests for builds published before.
 
 ## Files
 

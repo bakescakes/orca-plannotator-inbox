@@ -43,7 +43,9 @@ export function orcaExtraMark(host: string | null | undefined): React.ReactNode 
         <path fill="currentColor" d="M6.25 9.037a.75.75 0 0 1 .75.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 .75-.75Zm4.25.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 1.5 0Z" />
       </Filled>
     );
-  if (host === 'omp')
+  // Orca's OMP is Plannotator's Oh My Pi (`oh-my-pi`, which Plannotator draws no mark for); `omp` is what plugins
+  // up to 0.7.0 named it.
+  if (host === 'oh-my-pi' || host === 'omp')
     return (
       <Filled viewBox="0 0 64 64">
         <path fill="#8a5cf6" d="M10 14h44v9H43v33h-9V23h-9v22h-9V23H10z" />
@@ -64,5 +66,5 @@ export const ORCA_AGENT_MARKS: Readonly<Record<string, string>> = {
   antigravity: 'mark:antigravity',
   copilot: 'mark:copilot',
   kimi: 'mark:kimi',
-  omp: 'mark:omp',
+  omp: 'mark:oh-my-pi',
 };

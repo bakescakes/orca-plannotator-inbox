@@ -44,17 +44,17 @@ meet one of these.
 - Two Orca profiles under one user account share the launcher folder. A profile whose plugin is
   switched off does not stop the other from delivering, but the launcher cannot tell which
   profile a chat belongs to, so use the plugin in one profile at a time.
-- Start, Stop and Resume from the Inbox need the Orca build, and Orca's own support for the agent
-  in question. Where Orca cannot do one of them, the Inbox says so and nothing is sent.
+- Starting new agents as Orca chats from the Inbox is Plannotator's own (0.29.9 or later: Settings
+  → Agents → **Start new agents in** → Orca), with its own limits. The plugin and the Orca build
+  do not change it.
 - The Orca build is downloaded from this repository's GitHub releases only. Without a connection
   the build already installed (or your own Plannotator) stays in use.
 - Between a Plannotator release and its Orca build (minutes to hours), an Inbox you update runs
-  standard Plannotator: Start, Stop and Open in Orca are missing from the Inbox and per-agent icons
-  are not shown. Both are back when the Inbox restarts on the Orca build.
+  standard Plannotator, without the Orca additions such as update progress in the Inbox (agent
+  icons show from Plannotator 0.29.4). They are back when the Inbox restarts on the Orca build.
 - After a login the Inbox may start as standard Plannotator (see
   [After a login](orca-build.md#after-a-login)). Until the plugin moves it to the Orca build,
-  which needs Orca open with the plugin delivering replies, Start, Stop and Open in Orca are
-  missing from the Inbox and per-agent icons are not shown. The move restarts only a running
+  which needs Orca open with the plugin delivering replies, the Orca additions are missing. The move restarts only a running
   standard Inbox of the Orca build's own release: never one that is stopped, one Plannotator has
   off, or one of a release other than the build's, and never when the Plannotator installed here
   is newer than the build (that waits for its own build, as in the item above). The plugin never
@@ -68,9 +68,6 @@ meet one of these.
   every 15 minutes; that is one small download of the list of builds each time.
 - Uninstalling the plugin leaves the launcher folder and the agent entries. Press **Disconnect**
   first, then delete `~/.orca-plannotator-inbox`.
-- On Windows, Plannotator keeps starting agents from the Inbox switched off, and the Orca build
-  does the same: Start, Stop and Resume are not offered there unless `inboxLaunch.enabled` is
-  `true` in Plannotator's `config.json`. That has not been tried inside Orca on Windows.
 - On Windows, CI runs the tests, the end-to-end run with the real Plannotator through the
   launcher, and the plugin inside a real Orca with the newest releases, where a reply is delivered
   to a real native chat. The update half of that test and the test with the Orca build run on

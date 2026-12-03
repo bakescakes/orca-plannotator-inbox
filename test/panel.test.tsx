@@ -166,7 +166,7 @@ test('a release with no Orca build yet is a wait, a real failure is a warning, a
 
   // The Plannotator installed here in use while its Orca build is not published.
   await view.post('status.changed', { ...status, build: { ...build, mode: 'stock', version: null, build: null } })
-  assert.ok(view.find({ text: 'Plannotator 0.28.67 is in use. Its Orca build is not published yet, so the Orca additions (Start, Stop and Open in Orca from the Inbox, and per-agent icons) are missing until it is; the Inbox moves to it by itself.' }))
+  assert.ok(view.find({ text: 'Plannotator 0.28.67 is in use. Its Orca build is not published yet, so the Orca additions (such as update progress in the Inbox) are missing until it is; the Inbox moves to it by itself.' }))
   assert.equal(view.find({ type: 'Callout' }), null)
 
   // Its build is published and could not be used: the updater's own sentence says why.
@@ -181,10 +181,10 @@ test('a release with no Orca build yet is a wait, a real failure is a warning, a
   assert.equal(view.find({ text: waiting }), null)
 
   // A reduced build of 0.28.67, then the full one.
-  const reduced = { ...build, version: '0.28.67', waiting: null, reduced: { lacks: ['per-agent icons', 'starting and stopping chats from the Inbox'], omitted: ['mark-faces', 'launch-hosts'] } }
+  const reduced = { ...build, version: '0.28.67', waiting: null, reduced: { lacks: ['per-agent icons', 'update progress in the Inbox'], omitted: ['mark-faces', 'update-state', 'update-detail'] } }
   status = { ...status, build: reduced }
   await view.post('status.changed', status)
-  assert.ok(view.find({ text: 'This build lacks per-agent icons and starting and stopping chats from the Inbox. The full build installs by itself when it is published.' }))
+  assert.ok(view.find({ text: 'This build lacks per-agent icons and update progress in the Inbox. The full build installs by itself when it is published.' }))
   await view.post('status.changed', { ...status, build: { ...reduced, build: 'orca.2', reduced: null } })
   assert.equal(view.find({ text: /This build lacks/ }), null)
   assert.ok(view.find({ text: 'Plannotator 0.28.67 (orca.2)' }))

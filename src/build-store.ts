@@ -110,15 +110,20 @@ export type BuildStatus = {
 /** What each feature an Orca build can serve gives a person, in words for the panel. */
 export const FEATURE_WORDS: Readonly<Record<string, string>> = {
   'mark-faces': 'per-agent icons',
-  'launch-hosts': 'starting and stopping chats from the Inbox',
   agents: 'connecting every agent',
   'update-state': 'update progress in the Inbox',
   'update-detail': 'update progress in the Inbox'
 }
 
+/**
+ * Groups the Orca build no longer carries, so leaving them out reduces nothing: `launch-hosts` started agents as Orca
+ * chats, which Plannotator does itself from 0.29.9 (Settings → Agents → Start new agents in → Orca).
+ */
+const RETIRED_GROUPS: ReadonlySet<string> = new Set(['launch-hosts'])
+
 /** What a reduced build lacks: the known features its manifest does not list. Null for a full build. */
 export function reducedOf(record: Pick<BuildRecord, 'features' | 'omitted'> | null): Reduced | null {
-  const omitted = record?.omitted ?? []
+  const omitted = (record?.omitted ?? []).filter((group) => !RETIRED_GROUPS.has(group))
   if (omitted.length === 0) return null
   const served = record?.features ? new Set(record.features) : null
   const lacks = served ? [...new Set(Object.entries(FEATURE_WORDS).filter(([id]) => !served.has(id)).map(([, words]) => words))] : []

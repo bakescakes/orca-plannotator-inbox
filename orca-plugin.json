@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "plannotator-inbox",
   "name": "Plannotator Inbox",
-  "version": "0.7.0",
-  "description": "Brings your Plannotator Inbox replies back into the Orca chat that asked, and lets the Inbox start, stop, resume and open Orca chats. Keeps itself and its Plannotator up to date.",
+  "version": "0.8.0",
+  "description": "Brings your Plannotator Inbox replies back into the Orca chat that asked, and connects every agent Plannotator supports. Keeps itself and its Plannotator up to date.",
   "author": {
     "name": "bakescakes",
     "url": "https://github.com/bakescakes"
@@ -93,7 +93,7 @@
       {
         "key": "agentIcons",
         "title": "Show each Orca chat with its agent's icon",
-        "description": "In the Inbox, a Claude Code chat shows Claude's icon, a Codex chat Codex's, and so on. Needs the Orca build of Plannotator. An icon you chose in the Inbox yourself is never replaced.",
+        "description": "In the Inbox, a Claude Code chat shows Claude's icon, a Codex chat Codex's, and so on. Needs Plannotator 0.29.4 or later, or the Orca build of Plannotator. An icon you chose in the Inbox yourself is never replaced.",
         "type": "boolean",
         "default": true
       },
@@ -109,7 +109,7 @@
       {
         "key": "orcaBuild",
         "title": "Use the Orca build of Plannotator",
-        "description": "This plugin downloads Plannotator with Orca support added and keeps it up to date: the Inbox can start, stop and resume Orca chats and shows each agent's icon. When off, the Plannotator installed on this computer is used as it is.",
+        "description": "This plugin downloads Plannotator with Orca support added and keeps it up to date: the Inbox shows each agent's icon and its update progress. When off, the Plannotator installed on this computer is used as it is.",
         "type": "boolean",
         "default": true
       },
