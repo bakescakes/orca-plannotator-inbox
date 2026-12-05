@@ -112,6 +112,7 @@ proof: try {
   // ── Kiro: a plain entry stock Plannotator added and recorded (a stock-mode connect, Kiro the only agent found) ──
   const kiroOriginal = pretty({ mcpServers: { docs: { command: "/usr/local/bin/docs-mcp", args: ["--stdio"] } } });
   writeText(files.kiro, kiroOriginal);
+  writeText(plainProgram, ""); // On disk: an entry Plannotator added whose program is gone is rewritten by its own run.
   const stockRun = await connectInboxAgents({ dataDir: data, selfCommand: [plainProgram], environment });
   check(stockRun.added.length === 1 && stockRun.added[0] === "kiro", "the stock-mode connect did not add Kiro alone", stockRun);
   const kiroStock = read(files.kiro);
@@ -261,6 +262,13 @@ proof: try {
   check(read(files.pi) === piEntryBefore && piConfig() === piToolBefore, "the disconnect changed Pi's entry or its tool switch", { tool: piConfig() });
   check(withTool.problems.length === 1 && withTool.changed.includes("cursor") && withTool.changed.includes("kiro"), "the others did not disconnect beside Pi", withTool);
   check(read(files.kiro) === kiroStock, "Kiro's file is not what stock Plannotator wrote, the second time");
+
+  // ── Plannotator's program gone: its run rewrites the entry it added, unless the agent is excepted ───────────
+  rmSync(plainProgram);
+  const kept = await call({ action: "connect", except: [...except, "kiro"] });
+  check(read(files.kiro) === kiroStock && !kept.changed.includes("kiro"), "the excepted Kiro's stale entry was rewritten", read(files.kiro));
+  const rewritten = await call({ action: "connect", except });
+  check(entryOf(files.kiro)?.command === launcher[0] && rewritten.changed.includes("kiro") && rowOf(rewritten, "kiro").state === "orca", "Kiro's stale entry was not rewritten to the launcher and listed", rewritten);
 
   // ── Stock mode: the route does not exist ─────────────────────────────────────────────────────────────────────
   delete process.env.PLANNOTATOR_ORCA_MODE;
