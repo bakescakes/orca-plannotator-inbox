@@ -32,6 +32,14 @@
       ]
     },
     {
+      "id": "mcp-entry-shown",
+      "file": "packages/server/inbox.ts",
+      "anchor": "return { command: override?.command ?? [...selfCommand, \"inbox\", \"mcp\"], source:",
+      "replace": [
+        ["override?.command ?? [...selfCommand, \"inbox\", \"mcp\"]", "orcaMcpCommand(dataDir, override?.command ?? [...selfCommand, \"inbox\", \"mcp\"])"]
+      ]
+    },
+    {
       "id": "card-route",
       "file": "packages/server/inbox.ts",
       "anchor": "if (path === \"/api/inbox/health\" && req.method === \"GET\")",
@@ -57,9 +65,9 @@
     {
       "id": "mcp-command-written",
       "file": "packages/server/inbox-agents.ts",
-      "anchor": "const command = [...options.selfCommand, \"inbox\", \"mcp\"];",
+      "anchor": "const command = inboxMcpCommand(options.selfCommand, e.env);",
       "replace": [
-        ["[...options.selfCommand, \"inbox\", \"mcp\"]", "orcaMcpCommand(options.dataDir, [...options.selfCommand, \"inbox\", \"mcp\"], options)"]
+        ["inboxMcpCommand(options.selfCommand, e.env)", "orcaMcpCommand(options.dataDir, (options as { orcaPlain?: boolean }).orcaPlain ? [...options.selfCommand, \"inbox\", \"mcp\"] : inboxMcpCommand(options.selfCommand, e.env), options)"]
       ]
     }
   ]

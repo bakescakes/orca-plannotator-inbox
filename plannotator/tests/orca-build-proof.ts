@@ -179,6 +179,7 @@ try {
 
   const settings = await getJson(base, "/api/inbox/settings?store=0");
   check(JSON.stringify(settings.mcp_command) === JSON.stringify(mcpCommand), "the plugin's MCP command was not used");
+  check(!settings.mcp_entry || JSON.stringify(settings.mcp_entry.command) === JSON.stringify(mcpCommand), "the settings name another entry than the plugin's");
   // The catalog's projects are imported in every build; the `projects` group marks them for the window's list.
   const list = await until(() => getJson(base, "/api/inbox/threads"), (v: any) => (v.projects ?? []).some((p: any) => (projectsOn ? p.orca_imported : p.root === project)), "the empty catalog project was not imported");
   const imported = list.projects.filter((p: any) => (projectsOn ? p.orca_imported : p.root === project));

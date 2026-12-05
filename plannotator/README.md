@@ -23,7 +23,8 @@ In Orca mode (each item names its group of edits; see [Groups](#groups)):
   - `GET` returns `{"v":1,"agents":[…]}`: one row per agent, with `id`, `label`, `detected`, `state`, `reason`
     and `path`. `state` is one of `orca`, `plannotator`, `tool`, `off`, `other`, `manual`, `absent` and
     `unreadable`.
-  - `POST {"action":"connect","except":[…]}` runs Plannotator's own connect first. Then it turns on again the agents
+  - `POST {"action":"connect","except":[…]}` runs Plannotator's own connect first, which also rewrites to
+    `mcpCommand` an entry Plannotator added whose program is gone. Then it turns on again the agents
     an earlier disconnect turned off. Last, it moves each `plannotator-inbox` entry that runs Plannotator directly
     to `mcpCommand` and remembers the original. It moves an entry only when a record says Plannotator added exactly
     that entry, or when the entry holds only `command`, `args` and `type: "stdio"`. Any other entry stays as it is,
