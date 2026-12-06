@@ -69,6 +69,14 @@
       "replace": [
         ["inboxMcpCommand(options.selfCommand, e.env)", "orcaMcpCommand(options.dataDir, (options as { orcaPlain?: boolean }).orcaPlain ? [...options.selfCommand, \"inbox\", \"mcp\"] : inboxMcpCommand(options.selfCommand, e.env), options)"]
       ]
+    },
+    {
+      "id": "unused-release-check",
+      "file": "packages/server/auto-update.ts",
+      "anchor": "  releaseCheckFailing,",
+      "replace": [
+        ["releaseCheckFailing,", "// Never read here (noUnusedLocals fails the Inbox type check): not imported."]
+      ]
     }
   ]
 }

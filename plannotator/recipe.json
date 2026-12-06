@@ -42,7 +42,7 @@
     {
       "name": "orca-mode",
       "file": "edits/orca-mode.json",
-      "sha256": "dccbb50d948f754d8dcc79023d78ad9cdf637b5f3fb731fe847e8c2e6ad56750",
+      "sha256": "064b0a14b795e22bb5b47cc8714636decf21e79839d82be80eebccd9e3a56141",
       "required": true,
       "features": []
     },
