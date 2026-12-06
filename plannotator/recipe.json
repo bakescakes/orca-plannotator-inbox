@@ -79,7 +79,7 @@
     {
       "name": "mark-faces",
       "file": "edits/mark-faces.json",
-      "sha256": "b1562aacb89b30d945c055ed0e9bae467b6cfe7f38a74271218f235ce3a9c0b8",
+      "sha256": "710a654e3615cc03a069b2d0af102591a423a775896c8c80351ce5bbf2659870",
       "required": false,
       "features": [
         "mark-faces"
@@ -141,7 +141,7 @@
     {
       "file": "tests/orca-mcp-contract.ts",
       "target": "tests/orca-mcp-contract.ts",
-      "sha256": "98d054af0027bb77a1924eb480a639e2ffecc8391a7d20f92bbf3e1a7743b724",
+      "sha256": "e477d446bcc11b43990495b0ff130960d4ddba03806484f6f3da7bb497093b18",
       "run": [
         "{bun}",
         "tests/orca-mcp-contract.ts"
@@ -159,7 +159,7 @@
     {
       "file": "tests/orca-build-proof.ts",
       "target": "tests/orca-build-proof.ts",
-      "sha256": "5f90720a73dd3d87fc91891ea8057c155c9d7a45c34b96db5bae571665bf6c9e",
+      "sha256": "0a913ec6b14450d01a10cec2f43b8db68b50ad2d0bd41ed210760d04b31ab307",
       "run": [
         "{bun}",
         "tests/orca-build-proof.ts"

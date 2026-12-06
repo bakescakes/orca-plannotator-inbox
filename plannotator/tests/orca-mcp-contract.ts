@@ -38,6 +38,15 @@ const CONTRACTS: Record<string, Record<string, string[]>> = {
     AUTHOR_TOOLS: ["send_message", "submit_guide", "card", "steps", "thread_pulls", "routine"],
   },
 };
+// `rename-thread` (0.29.21): the shim also fills rename_thread's agent_session (a new name routes for that session), with
+// no project and no author (its schema has neither). The plugin's launcher takes the fields from the server's tools/list,
+// so it fills rename_thread's session with the Orca chat's own as it does resolve_message's (bin/inbox-mcp.mjs).
+CONTRACTS["rename-thread"] = {
+  FILLED_TOOLS: [...CONTRACTS["resolve-session"].FILLED_TOOLS, "rename_thread"],
+  NO_PROJECT_TOOLS: [...CONTRACTS["resolve-session"].NO_PROJECT_TOOLS, "rename_thread"],
+  PROJECT_ONLY_TOOLS: ["search"],
+  AUTHOR_TOOLS: CONTRACTS["resolve-session"].AUTHOR_TOOLS,
+};
 const SET_NAMES = Object.keys(CONTRACTS["0.29"]);
 const identityFields = ["agent_host", "agent_session", "agent_name", "project_path"];
 const author = ["agent_host", "agent_session", "agent_name"];
@@ -77,10 +86,15 @@ for (const name of SET_NAMES) {
 }
 const contract = Object.keys(CONTRACTS).find((key) => SET_NAMES.every((name) => same(actualSets[name], [...CONTRACTS[key][name]].sort())));
 requireContract(contract !== undefined, "the shim's tool sets changed (" + SET_NAMES.map((name) => name + " " + JSON.stringify(actualSets[name])).join(", ") + "); packaged native identity coverage must be reviewed");
-const resolveSession = contract === "resolve-session";
+const resolveSession = contract === "resolve-session" || contract === "rename-thread";
 if (resolveSession) {
   allowed.resolve_message = ["agent_session"];
   inputs.resolve_message = {message_id: "msg_contract", moved_to: "msg_contract_target"};
+}
+if (contract === "rename-thread") {
+  // Its schema declares agent_host too, but the shim fills the session only (rename_thread is not an AUTHOR tool).
+  allowed.rename_thread = ["agent_host", "agent_session"];
+  inputs.rename_thread = {thread_id: "msg_contract", name: "Inert fixture"};
 }
 
 const home = mkdtempSync(join(tmpdir(), "orca-mcp-contract-"));
@@ -132,7 +146,8 @@ try {
       tool + " shim changes explicit native identity or adds unknown fields"); checks++;
     const defaults = fillInboxToolArguments(call(tool, input), native.project_path, "ses_wrong",
       {host: "orca", session: native.agent_session, name: native.agent_name}, null);
-    requireContract(same(defaults.params.arguments, {...input, ...fields}), tool + " default filling contract changed"); checks++;
+    const shimFills = tool === "rename_thread" ? {agent_session: native.agent_session} : fields;
+    requireContract(same(defaults.params.arguments, {...input, ...shimFills}), tool + " default filling contract changed"); checks++;
   }
   // resolve_message: a plain archive goes untouched (an older Inbox's strict schema), with or without a session at hand.
   if (resolveSession) {

@@ -286,7 +286,8 @@ try {
     check(!existsSync(join(cwd, "packages/ui/components/inbox-thread/orca-marks.tsx")), "the Orca marks file is in a build without mark-faces");
     stockWithout("mark-faces", "packages/ui/components/inbox-thread/icons.tsx", "orca-marks", "stockOwnMark");
     stockWithout("mark-faces", "packages/inbox/icons.tsx", "'mark:'");
-    stockWithout("mark-faces", "packages/inbox/agents/AgentMark.tsx", "markHost");
+    // Plannotator's own `markHost` (0.29.21) is its business, as the other lines of its own are.
+    if (!nativeMarks) stockWithout("mark-faces", "packages/inbox/agents/AgentMark.tsx", "markHost");
     stockWithout("mark-faces", "packages/core/inbox-types.ts", "an agent that runs through a host of its own");
     if (!nativeMarks) {
       check(types.INBOX_MARK_FACE === undefined, "the source knows mark: faces without mark-faces");
