@@ -41,7 +41,7 @@
         "// A `mark:<host>` face is that host's own mark and rig, not a face over this one, and never the project's tile.",
         "if (markHost) host = markHost;"
       ],
-      "upstream": "const host = isInboxMarkFace(shown) ? inboxMarkFaceHost(shown) : ownHost;"
+      "upstream": "const host = isInboxMarkFace(shown) ? inboxMarkFaceHost(shown) : markHost;"
     },
     {
       "id": "mark-not-tile",
