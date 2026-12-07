@@ -84,8 +84,12 @@ const PROOF_TIMEOUT_MS = 12_000
 const PROOF_RECHECK_MS = 60_000
 /** After a failed proof, the next attempt waits this long. */
 const PROOF_RETRY_MS = 15_000
-/** How long the server's first answer may wait for the proof before it goes out unannotated. */
-const INIT_WAIT_MS = 5_000
+/**
+ * How long the server's first answer may wait for the proof before it goes out unannotated: as long as one
+ * proof may take, since Orca's session host can need up to 10 s (more on a busy Windows machine). `within`
+ * returns as soon as the proof settles, so this only waits while Orca is actually slow.
+ */
+const INIT_WAIT_MS = PROOF_TIMEOUT_MS
 const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
 
 const LINK_MARKER = '<!-- plannotator-orca-session-link:v1 -->'
