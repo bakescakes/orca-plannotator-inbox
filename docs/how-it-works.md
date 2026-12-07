@@ -79,8 +79,11 @@ on this computer and only while Orca runs. Switch them off in Settings.
 ## Project pictures
 
 Once a minute the worker gives each Inbox project the icon of the Orca repository at the same
-folder (an emoji or an image Orca holds itself; remote images are never fetched). It only fills
-an empty picture or replaces one it set itself, so a picture you choose in the Inbox stays.
+folder: the same picture Orca shows. An emoji or an image you uploaded to Orca is used as it is;
+an image Orca shows from the web, such as the repository owner's GitHub picture, is downloaded over
+https (at most 512 KB, checked to be a real image) and downloaded again once an hour, so a new
+GitHub picture follows. It only fills an empty picture or replaces one it set itself, so a picture
+you choose in the Inbox stays.
 
 ## Agent icons
 

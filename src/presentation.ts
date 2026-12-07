@@ -3,10 +3,12 @@
 // quiet: it never touches delivery, nothing escapes `tick()`, and a picture the person chose is never
 // changed.
 //
-// What it will write: an inline picture (an Orca emoji drawn as a tiny SVG, or an image Orca holds as
-// a data URI), at most 512 KB, of a type its first bytes prove, an SVG only after the checks below. A
-// remote image URL is never fetched. Only for an Inbox project whose root is exactly the real path of
-// a local Orca repository, and only while the project shows no picture or the one this plugin set.
+// What it will write: the picture Orca shows for the repository. An Orca emoji is drawn as a tiny
+// SVG; an image Orca holds as a data URI is used as it is; an image Orca shows from the web (a GitHub
+// avatar) is downloaded over https (src/remote-picture.ts) and kept for an hour. Either way at most
+// 512 KB, of a type its first bytes prove, an SVG only after the checks below. Only for an Inbox
+// project whose root is exactly the real path of a local Orca repository, and only while the project
+// shows no picture or the one this plugin set.
 //
 // Agent faces are left alone. Stock draws Claude Code's, Codex's and OpenCode's marks only for an
 // agent whose host is that program; a native Orca chat routes as host `orca`, and no face id stock
@@ -21,6 +23,7 @@ import { realpath as fsRealpath } from 'node:fs/promises'
 import { InboxRefused, PROJECT_ID, type InboxProjectRow, type InboxProjects } from './inbox'
 import type { KeyValue } from './ledger'
 import type { OrcaRepo } from './orca-cli'
+import { RemoteImageError, createImageFetch, remoteImageUrl, type ImageFetch } from './remote-picture'
 import { canonicalSession, errorText, isRecord, type Json } from './util'
 
 export const MAX_PICTURE_BYTES = 512 * 1024
@@ -31,6 +34,10 @@ export const DEFAULT_BUDGET_MS = 5000
 /** No single Inbox call may take longer than this, inside the pass's budget. */
 const CALL_MS = 4000
 const MAX_STATE_ROWS = 1000
+/** A downloaded icon is used for this long before it is downloaded again. */
+export const REMOTE_FRESH_MS = 60 * 60_000
+/** An icon that did not download is tried again after this long. */
+export const REMOTE_RETRY_MS = 10 * 60_000
 
 export type Outcome = 'unchanged' | 'set' | 'override' | 'unavailable' | `skipped:${string}`
 
@@ -65,6 +72,8 @@ export type PresentationDeps = {
   clock?: () => number
   realpath?: (path: string) => Promise<string>
   budgetMs?: number
+  /** Downloads an icon Orca shows from the web (default: https, at most MAX_PICTURE_BYTES). */
+  fetchImage?: ImageFetch
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -97,7 +106,8 @@ export function escapeXml(text: string): string {
 
 /**
  * The picture to set for an Orca repository icon, or why there is none. Never fetches anything and
- * never reads a file: an emoji is drawn as a tiny SVG, an image must already be inline.
+ * never reads a file: an emoji is drawn as a tiny SVG, an inline image is checked. An https image
+ * answers `remote-image`: PresentationSync downloads it and checks the bytes with `downloadedPicture`.
  */
 export function picture(icon: unknown): PictureResult {
   if (icon === null || icon === undefined) return { ok: false, reason: 'no-icon' }
@@ -119,8 +129,8 @@ export function picture(icon: unknown): PictureResult {
   } else if (icon.type === 'image') {
     const src = icon.src
     if (typeof src !== 'string' || src === '') return { ok: false, reason: 'unknown-icon' }
-    // A GitHub avatar, a favicon service, any URL: never fetched by this plugin.
-    if (!src.startsWith('data:')) return { ok: false, reason: 'remote-image' }
+    // A GitHub avatar or any other web image: downloaded by the caller. Nothing else is read.
+    if (!src.startsWith('data:')) return { ok: false, reason: remoteImageUrl(src) ? 'remote-image' : 'unsupported-source' }
     if (src.length > MAX_DATA_URL) return { ok: false, reason: 'too-big' }
     const match = DATA_URL.exec(src)
     if (!match) return { ok: false, reason: 'wrong-type' }
@@ -131,6 +141,22 @@ export function picture(icon: unknown): PictureResult {
   } else {
     return { ok: false, reason: 'unknown-icon' }
   }
+  return checked(type, raw)
+}
+
+/**
+ * A downloaded image as a picture, or why not. The type is what the first bytes prove; a server's
+ * content type counts only for an SVG, which has no signature and is then checked like any other.
+ */
+export function downloadedPicture(bytes: Uint8Array, contentType: string | null): PictureResult {
+  const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const proven = Object.keys(SIGNATURES).find((type) => SIGNATURES[type]!(raw))
+  if (proven) return checked(proven, raw)
+  const declared = (contentType ?? '').split(';')[0]!.trim().toLowerCase()
+  return declared === 'image/svg+xml' ? checked(declared, raw) : { ok: false, reason: 'wrong-type' }
+}
+
+function checked(type: string, raw: Buffer): PictureResult {
   if (raw.byteLength === 0) return { ok: false, reason: 'wrong-type' }
   if (raw.byteLength > MAX_PICTURE_BYTES) return { ok: false, reason: 'too-big' }
   if (type === 'image/svg+xml') {
@@ -317,15 +343,19 @@ export class PresentationSync {
   private readonly clock: () => number
   private readonly realpath: (path: string) => Promise<string>
   private readonly budgetMs: number
+  private readonly fetchImage: ImageFetch
   private running = false
   private state: State | null = null
   private deadline = 0
+  /** Downloaded icons by URL: what came of the last download, and when. */
+  private readonly downloads = new Map<string, { at: number; result: PictureResult }>()
 
   constructor(deps: PresentationDeps) {
     this.deps = deps
     this.clock = deps.clock ?? Date.now
     this.realpath = deps.realpath ?? ((path) => fsRealpath(path))
     this.budgetMs = Math.max(100, Math.min(deps.budgetMs ?? DEFAULT_BUDGET_MS, 60_000))
+    this.fetchImage = deps.fetchImage ?? createImageFetch(MAX_PICTURE_BYTES)
   }
 
   /** The storage key for one Inbox's record. */
@@ -470,7 +500,7 @@ export class PresentationSync {
       await this.put(id, { status: 'override', root })
       return 'override'
     }
-    const wanted = picture(icon)
+    const wanted = await this.wanted(icon)
     if (!wanted.ok) return `skipped:${wanted.reason}`
     if (record !== null && record.digest === wanted.picture.digest) return 'unchanged'
 
@@ -501,6 +531,31 @@ export class PresentationSync {
     if (answer === null || answer.id !== id || answer.root !== root || landed === null) return 'unavailable'
     await this.put(id, { status: 'owned', root, digest: wanted.picture.digest, marker: landed })
     return 'set'
+  }
+
+  /** The picture for an icon, downloading an https image when the last download is not fresh. */
+  private async wanted(icon: unknown): Promise<PictureResult> {
+    const inline = picture(icon)
+    if (inline.ok || inline.reason !== 'remote-image') return inline
+    const src = (icon as { src: string }).src
+    const now = this.clock()
+    const known = this.downloads.get(src)
+    if (known && now - known.at < (known.result.ok ? REMOTE_FRESH_MS : REMOTE_RETRY_MS)) return known.result
+    let result: PictureResult
+    try {
+      const fetched = await this.fetchImage(src, this.timeout())
+      result = downloadedPicture(fetched.bytes, fetched.contentType)
+    } catch (error) {
+      if (error instanceof OutOfTime) throw error
+      // Not kept when the pass ran out of time during the download: tried again next pass.
+      if (this.clock() >= this.deadline) throw new OutOfTime('The picture pass ran out of time.')
+      const reason = error instanceof RemoteImageError ? error.reason : 'unavailable'
+      result = { ok: false, reason: reason === 'too-big' ? 'too-big' : `remote-${reason}` }
+    }
+    this.downloads.delete(src)
+    if (this.downloads.size >= MAX_ITEMS) this.downloads.delete(this.downloads.keys().next().value!)
+    this.downloads.set(src, { at: now, result })
+    return result
   }
 
   /**
