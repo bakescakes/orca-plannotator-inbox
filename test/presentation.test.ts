@@ -291,6 +291,37 @@ test('a web picture that does not download or is not an image is skipped, and tr
   assert.deepEqual(t.win.writes(), [])
 })
 
+test('a download that stalls until the pass runs out waits its retry time, so the projects after it go on', async () => {
+  const t = setup()
+  t.win.addProject('prj_next', '/next')
+  const src = 'https://github.com/slow.png'
+  t.repos = [
+    { path: '/project', displayName: 'slow', repoIcon: { type: 'image', src, source: 'github' }, local: true },
+    { path: '/next', displayName: 'next', repoIcon: { type: 'emoji', emoji: '🎬' }, local: true }
+  ]
+  let stalls = 0
+  t.sync = new PresentationSync({
+    inbox: t.inbox,
+    repos: async () => t.repos,
+    store: t.store,
+    clock: () => t.now,
+    realpath: async (path) => path,
+    budgetMs: 3000,
+    fetchImage: async (_url, timeoutMs) => {
+      stalls += 1
+      t.now += timeoutMs
+      throw new RemoteImageError('unavailable', 'timed out')
+    }
+  })
+  const outcomes = async () => (await t.sync.tick()).projects.map((p) => p.outcome)
+  assert.deepEqual(await outcomes(), ['skipped:deferred', 'skipped:deferred'])
+  assert.deepEqual(await outcomes(), ['skipped:remote-unavailable', 'set'])
+  assert.equal(stalls, 1)
+  t.now += REMOTE_RETRY_MS
+  await outcomes()
+  assert.equal(stalls, 2)
+})
+
 test('a picture the person chose is never replaced by a web picture, and nothing is downloaded for it', async () => {
   const t = setup()
   t.win.state.projects.get('prj_test')!.picture = 88

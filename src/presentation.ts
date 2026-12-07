@@ -542,20 +542,22 @@ export class PresentationSync {
     const now = this.clock()
     const known = this.downloads.get(src)
     if (known && now - known.at < (known.result.ok ? REMOTE_FRESH_MS : REMOTE_RETRY_MS)) return known.result
+    // Throws OutOfTime before any download when the pass has no time left: nothing was tried.
+    const timeoutMs = this.timeout()
     let result: PictureResult
     try {
-      const fetched = await this.fetchImage(src, this.timeout())
+      const fetched = await this.fetchImage(src, timeoutMs)
       result = downloadedPicture(fetched.bytes, fetched.contentType)
     } catch (error) {
-      if (error instanceof OutOfTime) throw error
-      // Not kept when the pass ran out of time during the download: tried again next pass.
-      if (this.clock() >= this.deadline) throw new OutOfTime('The picture pass ran out of time.')
       const reason = error instanceof RemoteImageError ? error.reason : 'unavailable'
       result = { ok: false, reason: reason === 'too-big' ? 'too-big' : `remote-${reason}` }
     }
+    // Kept even when the download used up the pass, so a stalled host waits its retry time instead
+    // of going first again every pass and holding back the projects after it.
     this.downloads.delete(src)
     if (this.downloads.size >= MAX_ITEMS) this.downloads.delete(this.downloads.keys().next().value!)
     this.downloads.set(src, { at: now, result })
+    if (!result.ok && this.clock() >= this.deadline) throw new OutOfTime('The picture pass ran out of time.')
     return result
   }
 
