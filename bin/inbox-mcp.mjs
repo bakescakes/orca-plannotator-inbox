@@ -84,6 +84,8 @@ const PROOF_TIMEOUT_MS = 12_000
 const PROOF_RECHECK_MS = 60_000
 /** After a failed proof, the next attempt waits this long. */
 const PROOF_RETRY_MS = 15_000
+/** While the server's first answer waits for the proof, a failed one is tried again this often. */
+const PROOF_SOON_MS = 1_000
 /**
  * How long the server's first answer may wait for the proof before it goes out unannotated: as long as one
  * proof may take, since Orca's session host can need up to 10 s (more on a busy Windows machine). `within`
@@ -482,14 +484,29 @@ export function createProver(prove, clock = Date.now) {
   }
   return {
     current,
-    /** The proof, waiting at most `ms` for one in progress. */
+    /**
+     * The proof, waiting at most `ms`. A chat's agent starts this server before Orca has proven the
+     * agent's process its owner (until then `orca status` says the caller is not live), so a failed
+     * proof is tried again every `PROOF_SOON_MS` until the time is up, not only after `PROOF_RETRY_MS`.
+     */
     within: (ms) =>
       new Promise((done) => {
-        const timer = setTimeout(() => done(value), ms)
-        current().then((result) => {
-          clearTimeout(timer)
-          done(result)
-        })
+        let over = false
+        const timer = setTimeout(() => {
+          over = true
+          done(value)
+        }, ms)
+        const attempt = (promise) =>
+          promise.then((result) => {
+            if (over) return
+            if (result) {
+              over = true
+              clearTimeout(timer)
+              return done(result)
+            }
+            setTimeout(() => !over && attempt(pending ?? run()), PROOF_SOON_MS)
+          })
+        attempt(current())
       })
   }
 }
