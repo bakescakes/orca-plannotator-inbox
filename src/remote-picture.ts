@@ -1,13 +1,15 @@
 // Downloads a repository icon Orca shows from the web (a GitHub avatar, `https://github.com/<owner>.png`,
 // which redirects to avatars.githubusercontent.com), so an Inbox project can show the same picture.
-// Only https, no credentials, a few redirects (each https too), at most `maxBytes`, inside the
-// caller's time limit. The bytes are checked by the caller like any inline image.
+// Only the hosts Orca's own icons come from (GitHub pictures and Google's favicon service, with the
+// hosts they redirect to), over https, without credentials, a few redirects (each checked the same
+// way), at most `maxBytes`, inside the caller's time limit. Any other URL is never requested, so a
+// redirect cannot reach this computer or its network. The caller checks the bytes like any image.
 
 export type FetchedImage = { bytes: Uint8Array; contentType: string | null }
 /** Downloads one image; throws RemoteImageError (or any error) when it cannot. */
 export type ImageFetch = (url: string, timeoutMs: number) => Promise<FetchedImage>
 
-export type RemoteImageReason = 'not-https' | 'redirects' | 'too-big' | 'unavailable'
+export type RemoteImageReason = 'not-allowed' | 'redirects' | 'too-big' | 'unavailable'
 
 export class RemoteImageError extends Error {
   readonly reason: RemoteImageReason
@@ -19,6 +21,16 @@ export class RemoteImageError extends Error {
 
 const MAX_REDIRECTS = 3
 
+/** Where Orca's repository icons come from: `https://github.com/<owner>.png` and Google's favicons. */
+function allowedHost(host: string): boolean {
+  return (
+    host === 'github.com' ||
+    host.endsWith('.githubusercontent.com') ||
+    host === 'www.google.com' ||
+    host.endsWith('.gstatic.com')
+  )
+}
+
 /** The URL to download for an icon `src`, or null when this plugin will not download it. */
 export function remoteImageUrl(src: string, base?: URL): URL | null {
   let url: URL
@@ -27,14 +39,14 @@ export function remoteImageUrl(src: string, base?: URL): URL | null {
   } catch {
     return null
   }
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return null
-  return url
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return null
+  return allowedHost(url.hostname.toLowerCase()) ? url : null
 }
 
 export function createImageFetch(maxBytes: number, fetchImpl: typeof fetch = fetch): ImageFetch {
   return async (src, timeoutMs) => {
     let url = remoteImageUrl(src)
-    if (url === null) throw new RemoteImageError('not-https', 'Only an https image is downloaded.')
+    if (url === null) throw new RemoteImageError('not-allowed', 'Only an https image from GitHub or Google is downloaded.')
     const signal = AbortSignal.timeout(Math.max(1, timeoutMs))
     for (let hop = 0; ; hop += 1) {
       let response: Response
@@ -54,7 +66,7 @@ export function createImageFetch(maxBytes: number, fetchImpl: typeof fetch = fet
         await response.body?.cancel().catch(() => undefined)
         if (location === null || hop >= MAX_REDIRECTS) throw new RemoteImageError('redirects', 'The image redirects too often.')
         const next = remoteImageUrl(location, url)
-        if (next === null) throw new RemoteImageError('not-https', 'The image redirects away from https.')
+        if (next === null) throw new RemoteImageError('not-allowed', 'The image redirects somewhere this plugin does not download from.')
         url = next
         continue
       }

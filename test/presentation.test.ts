@@ -306,7 +306,16 @@ test('a lucide icon is not drawn, and no icon means no picture', async () => {
   assert.equal(await t.outcome(), 'skipped:lucide-icon')
   t.repos[0]!.repoIcon = null
   assert.equal(await t.outcome(), 'skipped:no-icon')
-  for (const src of ['http://github.com/someone.png', 'file:///etc/passwd', '/tmp/a.png', 'https://user:pw@example.com/a.png']) {
+  for (const src of [
+    'http://github.com/someone.png',
+    'file:///etc/passwd',
+    '/tmp/a.png',
+    'https://user:pw@github.com/a.png',
+    'https://github.com:8443/a.png',
+    'https://example.com/a.png',
+    'https://127.0.0.1/a.png',
+    'https://github.com.example.com/a.png'
+  ]) {
     t.repos[0]!.repoIcon = { type: 'image', src }
     assert.equal(await t.outcome(), 'skipped:unsupported-source', src)
   }
@@ -335,20 +344,25 @@ test('downloaded pictures: the bytes prove the type; only an SVG goes by its con
   }
 })
 
-test('the download: https only, follows a GitHub redirect, refuses http, too many hops and too many bytes', async () => {
+test('the download: GitHub and Google only, follows their redirects, refuses other hosts, too many hops and too many bytes', async () => {
   const calls: string[] = []
+  const G = 'https://avatars.githubusercontent.com'
   const routes: Record<string, () => Response> = {
-    'https://github.com/someone.png?size=64': () => new Response(null, { status: 302, headers: { location: 'https://avatars.githubusercontent.com/u/1?s=64' } }),
-    'https://avatars.githubusercontent.com/u/1?s=64': () => new Response(PNG, { headers: { 'content-type': 'image/png' } }),
-    'https://example.com/to-http': () => new Response(null, { status: 301, headers: { location: 'http://example.com/a.png' } }),
-    'https://example.com/relative': () => new Response(null, { status: 302, headers: { location: '/u/1?s=64' } }),
-    'https://example.com/u/1?s=64': () => new Response(PNG),
-    'https://example.com/loop': () => new Response(null, { status: 302, headers: { location: '/loop' } }),
-    'https://example.com/missing': () => new Response('no', { status: 404 }),
-    'https://example.com/big-declared': () => new Response(PNG, { headers: { 'content-length': String(MAX_PICTURE_BYTES + 1) } }),
-    'https://example.com/big-streamed': () =>
+    'https://github.com/someone.png?size=64': () => new Response(null, { status: 302, headers: { location: `${G}/u/1?s=64` } }),
+    [`${G}/u/1?s=64`]: () => new Response(PNG, { headers: { 'content-type': 'image/png' } }),
+    'https://www.google.com/s2/favicons?domain=linear.app&sz=64': () =>
+      new Response(null, { status: 301, headers: { location: 'https://t0.gstatic.com/faviconV2?url=http://linear.app&size=64' } }),
+    'https://t0.gstatic.com/faviconV2?url=http://linear.app&size=64': () => new Response(PNG),
+    'https://github.com/relative.png': () => new Response(null, { status: 302, headers: { location: '/someone.png?size=64' } }),
+    'https://github.com/to-http.png': () => new Response(null, { status: 301, headers: { location: 'http://github.com/a.png' } }),
+    'https://github.com/to-local.png': () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1:52834/api/inbox/projects' } }),
+    'https://github.com/to-elsewhere.png': () => new Response(null, { status: 302, headers: { location: 'https://example.com/a.png' } }),
+    'https://github.com/loop.png': () => new Response(null, { status: 302, headers: { location: '/loop.png' } }),
+    'https://github.com/missing.png': () => new Response('no', { status: 404 }),
+    'https://github.com/big-declared.png': () => new Response(PNG, { headers: { 'content-length': String(MAX_PICTURE_BYTES + 1) } }),
+    'https://github.com/big-streamed.png': () =>
       new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(64 * 1024)) } })),
-    'https://example.com/down': () => { throw new TypeError('fetch failed') }
+    'https://github.com/down.png': () => { throw new TypeError('fetch failed') }
   }
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
@@ -364,22 +378,27 @@ test('the download: https only, follows a GitHub redirect, refuses http, too man
   const avatar = await download('https://github.com/someone.png?size=64', 1000)
   assert.deepEqual(Buffer.from(avatar.bytes), PNG)
   assert.equal(avatar.contentType, 'image/png')
-  assert.deepEqual(Buffer.from((await download('https://example.com/relative', 1000)).bytes), PNG)
+  assert.deepEqual(Buffer.from((await download('https://www.google.com/s2/favicons?domain=linear.app&sz=64', 1000)).bytes), PNG)
+  assert.deepEqual(Buffer.from((await download('https://github.com/relative.png', 1000)).bytes), PNG)
 
   const refused: Array<[string, string]> = [
-    ['http://example.com/a.png', 'not-https'],
-    ['https://example.com/to-http', 'not-https'],
-    ['https://example.com/loop', 'redirects'],
-    ['https://example.com/missing', 'unavailable'],
-    ['https://example.com/big-declared', 'too-big'],
-    ['https://example.com/big-streamed', 'too-big'],
-    ['https://example.com/down', 'unavailable']
+    ['http://github.com/a.png', 'not-allowed'],
+    ['https://example.com/a.png', 'not-allowed'],
+    ['https://github.com/to-http.png', 'not-allowed'],
+    ['https://github.com/to-local.png', 'not-allowed'],
+    ['https://github.com/to-elsewhere.png', 'not-allowed'],
+    ['https://github.com/loop.png', 'redirects'],
+    ['https://github.com/missing.png', 'unavailable'],
+    ['https://github.com/big-declared.png', 'too-big'],
+    ['https://github.com/big-streamed.png', 'too-big'],
+    ['https://github.com/down.png', 'unavailable']
   ]
   for (const [url, reason] of refused) {
     await assert.rejects(download(url, 1000), (error: unknown) => error instanceof RemoteImageError && error.reason === reason, url)
   }
-  assert.ok(!calls.includes('http://example.com/a.png'))
-  assert.equal(calls.filter((url) => url === 'https://example.com/loop').length, 4)
+  // Nothing outside GitHub and Google is ever requested.
+  assert.deepEqual(calls.filter((url) => !/^https:\/\/(github\.com|avatars\.githubusercontent\.com|www\.google\.com|t0\.gstatic\.com)\//.test(url)), [])
+  assert.equal(calls.filter((url) => url === 'https://github.com/loop.png').length, 4)
 })
 
 // test_safe_emoji_is_escaped_and_network_paths_refused, test_image_and_batch_bounds

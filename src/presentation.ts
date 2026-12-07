@@ -5,7 +5,8 @@
 //
 // What it will write: the picture Orca shows for the repository. An Orca emoji is drawn as a tiny
 // SVG; an image Orca holds as a data URI is used as it is; an image Orca shows from the web (a GitHub
-// avatar) is downloaded over https (src/remote-picture.ts) and kept for an hour. Either way at most
+// picture or a Google favicon) is downloaded from those hosts only (src/remote-picture.ts) and kept
+// for an hour. Either way at most
 // 512 KB, of a type its first bytes prove, an SVG only after the checks below. Only for an Inbox
 // project whose root is exactly the real path of a local Orca repository, and only while the project
 // shows no picture or the one this plugin set.
