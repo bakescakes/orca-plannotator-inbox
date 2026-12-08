@@ -42,7 +42,7 @@
     {
       "name": "orca-mode",
       "file": "edits/orca-mode.json",
-      "sha256": "e6b12f6e8918da7c568d49c4e7d773d5784755a4b5c8c247e83a8d1944abecdb",
+      "sha256": "064b0a14b795e22bb5b47cc8714636decf21e79839d82be80eebccd9e3a56141",
       "required": true,
       "features": []
     },
@@ -70,7 +70,7 @@
     {
       "name": "agents",
       "file": "edits/agents.json",
-      "sha256": "af08ea5551f1b8f8b921399842d71c23fabaa13f21d632c1d6ff755811f2f33b",
+      "sha256": "21ed1d3194b4a332edbbdbf76f33be98384100d0f62826a873c44b93041a7b3e",
       "required": false,
       "features": [
         "agents"
@@ -79,7 +79,7 @@
     {
       "name": "mark-faces",
       "file": "edits/mark-faces.json",
-      "sha256": "b1562aacb89b30d945c055ed0e9bae467b6cfe7f38a74271218f235ce3a9c0b8",
+      "sha256": "710a654e3615cc03a069b2d0af102591a423a775896c8c80351ce5bbf2659870",
       "required": false,
       "features": [
         "mark-faces"
@@ -116,7 +116,7 @@
     {
       "file": "modules/packages/server/inbox-orca-agents.ts",
       "target": "packages/server/inbox-orca-agents.ts",
-      "sha256": "7c20cfd0c498b529f8f59b57f343d95d232b989704056336faf90600af4dbc60",
+      "sha256": "24619df3eb2d6cacea77360e175cd3c30927303c6e55dbc5c4625b6f407e6626",
       "group": "agents"
     },
     {
@@ -141,7 +141,7 @@
     {
       "file": "tests/orca-mcp-contract.ts",
       "target": "tests/orca-mcp-contract.ts",
-      "sha256": "98d054af0027bb77a1924eb480a639e2ffecc8391a7d20f92bbf3e1a7743b724",
+      "sha256": "e477d446bcc11b43990495b0ff130960d4ddba03806484f6f3da7bb497093b18",
       "run": [
         "{bun}",
         "tests/orca-mcp-contract.ts"
@@ -159,7 +159,7 @@
     {
       "file": "tests/orca-build-proof.ts",
       "target": "tests/orca-build-proof.ts",
-      "sha256": "00e5fdd027524b48cef8dabf148ea47f8abacadc77f0933c56fffa264db3f27d",
+      "sha256": "0a913ec6b14450d01a10cec2f43b8db68b50ad2d0bd41ed210760d04b31ab307",
       "run": [
         "{bun}",
         "tests/orca-build-proof.ts"
@@ -168,7 +168,7 @@
     {
       "file": "tests/orca-agents-proof.ts",
       "target": "tests/orca-agents-proof.ts",
-      "sha256": "1812c9571644bee4f5770499878833c5911dcf6b71e96f701329ddf9df358b57",
+      "sha256": "3c2dff7ccb1e7063e9f068c28ab810b03f6b45bbef6a00620ea62c9c3b9b5382",
       "group": "agents",
       "run": [
         "{bun}",

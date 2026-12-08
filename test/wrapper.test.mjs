@@ -420,6 +420,22 @@ test('the proof needs this exact live session in one local workspace', () => {
   assert.deepEqual(nested, PROOF, 'a workspace only nested under a bot is an ordinary chat’s')
 })
 
+test('the first answer’s wait tries a failed proof again soon: Orca proves a just-started agent a moment later', async () => {
+  const answers = [null, null, PROOF]
+  let asked = 0
+  const prover = createProver(async () => {
+    asked += 1
+    return answers.shift()
+  })
+  assert.equal(await prover.current(), null, 'the look at start finds the agent not live yet')
+  const started = Date.now()
+  assert.deepEqual(await prover.within(5_000), PROOF)
+  assert.equal(asked, 3)
+  assert.ok(Date.now() - started < 4_000, 'tried again within the wait, not after the 15 s retry')
+  const never = createProver(async () => null)
+  assert.equal(await never.within(1_500), null, 'still unannotated once the time is up')
+})
+
 test('a proof is kept, looked at again in the background, and tried again after a failure', async () => {
   let now = 0
   let answers = [PROOF, null, PROOF]

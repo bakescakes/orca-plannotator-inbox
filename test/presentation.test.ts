@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { InboxClient } from '../src/inbox'
 import { OrcaCli, parseRepoList, type OrcaRepo } from '../src/orca-cli'
-import { MAX_ITEMS, MAX_PICTURE_BYTES, PresentationSync, picture, svgIsSafe, type PresentationChat } from '../src/presentation'
+import { MAX_ITEMS, MAX_PICTURE_BYTES, PresentationSync, REMOTE_FRESH_MS, REMOTE_RETRY_MS, downloadedPicture, picture, svgIsSafe, type PresentationChat } from '../src/presentation'
+import { RemoteImageError, createImageFetch, type FetchedImage } from '../src/remote-picture'
 import { fakeInboxWindow, memoryStore } from './fakes'
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 7)])
@@ -30,6 +31,9 @@ function setup() {
     now: 0,
     repos: [{ path: '/project', displayName: 'project', repoIcon: { type: 'emoji', emoji: '🎬' }, local: true }] as OrcaRepo[],
     realpaths: new Map<string, string>(),
+    /** What each web image downloads as (an Error throws); every download asked for, in order. */
+    images: new Map<string, FetchedImage | Error>(),
+    downloads: [] as string[],
     sync: null as unknown as PresentationSync,
     restart: () => {
       t.sync = new PresentationSync({
@@ -37,7 +41,14 @@ function setup() {
         repos: async () => t.repos,
         store,
         clock: () => t.now,
-        realpath: async (path) => t.realpaths.get(path) ?? path
+        realpath: async (path) => t.realpaths.get(path) ?? path,
+        fetchImage: async (url) => {
+          t.downloads.push(url)
+          const image = t.images.get(url)
+          if (image === undefined) throw new RemoteImageError('unavailable', 'not found')
+          if (image instanceof Error) throw image
+          return image
+        }
       })
     },
     record: async () => ((await store.get(PresentationSync.storeKey(inbox.key))) as { projects: Record<string, { status: string }> } | null)?.projects.prj_test ?? null,
@@ -240,21 +251,185 @@ test('a picture marker in an unknown shape is left alone', async () => {
   assert.deepEqual(t.win.writes(), [])
 })
 
-test('a remote icon URL is never fetched, and a lucide icon is not drawn', async () => {
+test('a GitHub picture Orca shows is downloaded and set, like an uploaded one', async () => {
   const t = setup()
-  for (const icon of [
-    { type: 'image', src: 'https://avatars.githubusercontent.com/someone.png?size=64', source: 'github' },
-    { type: 'image', src: 'https://www.google.com/s2/favicons?domain=example.com&sz=64', source: 'favicon' }
-  ]) {
-    t.repos[0]!.repoIcon = icon
-    assert.equal(await t.outcome(), 'skipped:remote-image')
-  }
+  const src = 'https://github.com/someone.png?size=64'
+  t.repos[0]!.repoIcon = { type: 'image', src, source: 'github' }
+  t.images.set(src, { bytes: PNG, contentType: 'image/png' })
+  assert.equal(await t.outcome(), 'set')
+  assert.deepEqual(Buffer.from(t.win.state.uploads.get('prj_test')!), PNG)
+  assert.deepEqual(t.downloads, [src])
+
+  // Kept for an hour: no download and no write meanwhile.
+  t.now += REMOTE_FRESH_MS - 1
+  assert.equal(await t.outcome(), 'unchanged')
+  assert.deepEqual(t.downloads, [src])
+  // Then downloaded again; a new GitHub picture follows.
+  const next = Buffer.concat([PNG, Buffer.alloc(8, 1)])
+  t.images.set(src, { bytes: next, contentType: 'image/png' })
+  t.now += 1
+  assert.equal(await t.outcome(), 'set')
+  assert.deepEqual(Buffer.from(t.win.state.uploads.get('prj_test')!), next)
+  assert.equal(t.downloads.length, 2)
+  assert.equal(t.win.writes().length, 2)
+})
+
+test('a web picture that does not download or is not an image is skipped, and tried again later', async () => {
+  const t = setup()
+  const src = 'https://www.google.com/s2/favicons?domain=example.com&sz=64'
+  t.repos[0]!.repoIcon = { type: 'image', src, source: 'favicon' }
+  assert.equal(await t.outcome(), 'skipped:remote-unavailable')
+  // Not asked again before the retry time.
+  t.images.set(src, { bytes: Buffer.from('<html>nope</html>'), contentType: 'text/html' })
+  assert.equal(await t.outcome(), 'skipped:remote-unavailable')
+  assert.equal(t.downloads.length, 1)
+  t.now += REMOTE_RETRY_MS
+  assert.equal(await t.outcome(), 'skipped:wrong-type')
+  t.now += REMOTE_RETRY_MS
+  t.images.set(src, new RemoteImageError('too-big', 'big'))
+  assert.equal(await t.outcome(), 'skipped:too-big')
+  assert.deepEqual(t.win.writes(), [])
+})
+
+test('a download that stalls until the pass runs out waits its retry time, so the projects after it go on', async () => {
+  const t = setup()
+  t.win.addProject('prj_next', '/next')
+  const src = 'https://github.com/slow.png'
+  t.repos = [
+    { path: '/project', displayName: 'slow', repoIcon: { type: 'image', src, source: 'github' }, local: true },
+    { path: '/next', displayName: 'next', repoIcon: { type: 'emoji', emoji: '🎬' }, local: true }
+  ]
+  let stalls = 0
+  t.sync = new PresentationSync({
+    inbox: t.inbox,
+    repos: async () => t.repos,
+    store: t.store,
+    clock: () => t.now,
+    realpath: async (path) => path,
+    budgetMs: 3000,
+    fetchImage: async (_url, timeoutMs) => {
+      stalls += 1
+      t.now += timeoutMs
+      throw new RemoteImageError('unavailable', 'timed out')
+    }
+  })
+  const outcomes = async () => (await t.sync.tick()).projects.map((p) => p.outcome)
+  assert.deepEqual(await outcomes(), ['skipped:deferred', 'skipped:deferred'])
+  assert.deepEqual(await outcomes(), ['skipped:remote-unavailable', 'set'])
+  assert.equal(stalls, 1)
+  t.now += REMOTE_RETRY_MS
+  await outcomes()
+  assert.equal(stalls, 2)
+})
+
+test('a picture the person chose is never replaced by a web picture, and nothing is downloaded for it', async () => {
+  const t = setup()
+  t.win.state.projects.get('prj_test')!.picture = 88
+  t.repos[0]!.repoIcon = { type: 'image', src: 'https://github.com/someone.png', source: 'github' }
+  assert.equal(await t.outcome(), 'override')
+  assert.deepEqual(t.downloads, [])
+  assert.deepEqual(t.win.writes(), [])
+})
+
+test('a lucide icon is not drawn, and no icon means no picture', async () => {
+  const t = setup()
   t.repos[0]!.repoIcon = { type: 'lucide', name: 'Rocket' }
   assert.equal(await t.outcome(), 'skipped:lucide-icon')
   t.repos[0]!.repoIcon = null
   assert.equal(await t.outcome(), 'skipped:no-icon')
+  for (const src of [
+    'http://github.com/someone.png',
+    'file:///etc/passwd',
+    '/tmp/a.png',
+    'https://user:pw@github.com/a.png',
+    'https://github.com:8443/a.png',
+    'https://example.com/a.png',
+    'https://127.0.0.1/a.png',
+    'https://github.com.example.com/a.png'
+  ]) {
+    t.repos[0]!.repoIcon = { type: 'image', src }
+    assert.equal(await t.outcome(), 'skipped:unsupported-source', src)
+  }
+  assert.deepEqual(t.downloads, [])
   assert.deepEqual(t.win.state.foreign, [])
   assert.deepEqual(t.win.writes(), [])
+})
+
+test('downloaded pictures: the bytes prove the type; only an SVG goes by its content type, then is checked', () => {
+  const ok = downloadedPicture(PNG, 'text/plain')
+  assert.ok(ok.ok && ok.picture.type === 'image/png')
+  const jpeg = downloadedPicture(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), null)
+  assert.ok(jpeg.ok && jpeg.picture.type === 'image/jpeg')
+  const safe = downloadedPicture(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'), 'image/svg+xml; charset=utf-8')
+  assert.ok(safe.ok && safe.picture.type === 'image/svg+xml')
+  const cases: Array<[Uint8Array, string | null, string]> = [
+    [Buffer.from('<svg onload="x()"/>'), 'image/svg+xml', 'unsafe-svg'],
+    [Buffer.from('<svg/>'), 'text/html', 'wrong-type'],
+    [Buffer.from('GIF8'), 'image/gif', 'wrong-type'],
+    [new Uint8Array(0), 'image/png', 'wrong-type'],
+    [Buffer.concat([PNG, Buffer.alloc(MAX_PICTURE_BYTES)]), 'image/png', 'too-big']
+  ]
+  for (const [bytes, type, reason] of cases) {
+    const result = downloadedPicture(bytes, type)
+    assert.equal(!result.ok && result.reason, reason, `${type} ${bytes.byteLength}`)
+  }
+})
+
+test('the download: GitHub and Google only, follows their redirects, refuses other hosts, too many hops and too many bytes', async () => {
+  const calls: string[] = []
+  const G = 'https://avatars.githubusercontent.com'
+  const routes: Record<string, () => Response> = {
+    'https://github.com/someone.png?size=64': () => new Response(null, { status: 302, headers: { location: `${G}/u/1?s=64` } }),
+    [`${G}/u/1?s=64`]: () => new Response(PNG, { headers: { 'content-type': 'image/png' } }),
+    'https://www.google.com/s2/favicons?domain=linear.app&sz=64': () =>
+      new Response(null, { status: 301, headers: { location: 'https://t0.gstatic.com/faviconV2?url=http://linear.app&size=64' } }),
+    'https://t0.gstatic.com/faviconV2?url=http://linear.app&size=64': () => new Response(PNG),
+    'https://github.com/relative.png': () => new Response(null, { status: 302, headers: { location: '/someone.png?size=64' } }),
+    'https://github.com/to-http.png': () => new Response(null, { status: 301, headers: { location: 'http://github.com/a.png' } }),
+    'https://github.com/to-local.png': () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1:52834/api/inbox/projects' } }),
+    'https://github.com/to-elsewhere.png': () => new Response(null, { status: 302, headers: { location: 'https://example.com/a.png' } }),
+    'https://github.com/loop.png': () => new Response(null, { status: 302, headers: { location: '/loop.png' } }),
+    'https://github.com/missing.png': () => new Response('no', { status: 404 }),
+    'https://github.com/big-declared.png': () => new Response(PNG, { headers: { 'content-length': String(MAX_PICTURE_BYTES + 1) } }),
+    'https://github.com/big-streamed.png': () =>
+      new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(64 * 1024)) } })),
+    'https://github.com/down.png': () => { throw new TypeError('fetch failed') }
+  }
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(url)
+    assert.equal(init?.redirect, 'manual')
+    assert.equal(init?.credentials, 'omit')
+    const route = routes[url]
+    if (!route) throw new Error(`unexpected ${url}`)
+    return route()
+  }) as typeof fetch
+  const download = createImageFetch(MAX_PICTURE_BYTES, fetchImpl)
+
+  const avatar = await download('https://github.com/someone.png?size=64', 1000)
+  assert.deepEqual(Buffer.from(avatar.bytes), PNG)
+  assert.equal(avatar.contentType, 'image/png')
+  assert.deepEqual(Buffer.from((await download('https://www.google.com/s2/favicons?domain=linear.app&sz=64', 1000)).bytes), PNG)
+  assert.deepEqual(Buffer.from((await download('https://github.com/relative.png', 1000)).bytes), PNG)
+
+  const refused: Array<[string, string]> = [
+    ['http://github.com/a.png', 'not-allowed'],
+    ['https://example.com/a.png', 'not-allowed'],
+    ['https://github.com/to-http.png', 'not-allowed'],
+    ['https://github.com/to-local.png', 'not-allowed'],
+    ['https://github.com/to-elsewhere.png', 'not-allowed'],
+    ['https://github.com/loop.png', 'redirects'],
+    ['https://github.com/missing.png', 'unavailable'],
+    ['https://github.com/big-declared.png', 'too-big'],
+    ['https://github.com/big-streamed.png', 'too-big'],
+    ['https://github.com/down.png', 'unavailable']
+  ]
+  for (const [url, reason] of refused) {
+    await assert.rejects(download(url, 1000), (error: unknown) => error instanceof RemoteImageError && error.reason === reason, url)
+  }
+  // Nothing outside GitHub and Google is ever requested.
+  assert.deepEqual(calls.filter((url) => !/^https:\/\/(github\.com|avatars\.githubusercontent\.com|www\.google\.com|t0\.gstatic\.com)\//.test(url)), [])
+  assert.equal(calls.filter((url) => url === 'https://github.com/loop.png').length, 4)
 })
 
 // test_safe_emoji_is_escaped_and_network_paths_refused, test_image_and_batch_bounds
@@ -273,8 +448,9 @@ test('pictures: inline only, at most 512 KB, of the type their bytes prove', () 
     [{ type: 'image', src: `data:image/bmp;base64,${PNG.toString('base64')}` }, 'wrong-type'],
     [{ type: 'image', src: 'data:image/png;base64,not*base64' }, 'wrong-type'],
     [{ type: 'image', src: 'data:image/png;base64,' }, 'wrong-type'],
-    [{ type: 'image', src: 'file:///etc/passwd' }, 'remote-image'],
-    [{ type: 'image', src: '/tmp/a.png' }, 'remote-image'],
+    [{ type: 'image', src: 'file:///etc/passwd' }, 'unsupported-source'],
+    [{ type: 'image', src: '/tmp/a.png' }, 'unsupported-source'],
+    [{ type: 'image', src: 'https://github.com/someone.png' }, 'remote-image'],
     [{ type: 'emoji', emoji: '' }, 'bad-emoji'],
     [{ type: 'emoji', emoji: 'x'.repeat(40) }, 'bad-emoji'],
     [{ type: 'emoji', emoji: 'a\u0007' }, 'bad-emoji'],

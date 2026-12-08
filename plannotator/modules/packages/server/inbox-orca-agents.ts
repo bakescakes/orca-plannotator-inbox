@@ -8,7 +8,8 @@
  *  POST { action: "connect" | "disconnect", except?: string[] }
  *       -> { v: 1, agents: Row[], changed: string[], problems: { agent, reason }[], skipped?: "env" | "sandbox" }
  *
- * connect: (a) upstream's own connect run (in Orca mode it writes the plugin's `mcpCommand`); (b) the agents this
+ * connect: (a) upstream's own connect run (in Orca mode it writes the plugin's `mcpCommand`, also over an entry
+ * Plannotator added whose program is gone from disk); (b) the agents this
  * route turned off in a disconnect are turned on again; (c) an agent whose `plannotator-inbox` entry runs Plannotator
  * directly is moved to `mcpCommand`, when the entry is plainly Plannotator's (a record says Plannotator added exactly
  * it, or it holds nothing but command, args and type "stdio"). Its original argv is remembered.
@@ -18,7 +19,8 @@
  * stays off; agents reached through Plannotator's own plugin ("tool") are left alone.
  *
  * `except`: agents the plugin handles itself; nothing here moves, restores, turns on or takes out their entries
- * (upstream's connect run in (a) still reaches them, as it reaches every agent without a record).
+ * (upstream's connect run in (a) still reaches those without a record; one with a record is left out of the run, so
+ * it is not rewritten there either).
  *
  * Every agent file is read and written through inbox-agents.ts (its refusals stand). What this route remembers is in
  * `<dataDir>/inbox/orca-agents.json`: { v: 1, moved: { [id]: { argv, record: "added" | "found" } }, off: [id] }.
@@ -69,8 +71,8 @@ export interface OrcaAgentsContext {
   /** The stdio entry's argv without `inbox mcp` (inbox.ts `selfCommand`). */
   selfCommand: readonly string[];
   environment: AgentEnvironment;
-  /** inbox.ts's single-flight connect run. */
-  connectAgents: () => Promise<InboxConnectReport>;
+  /** inbox.ts's single-flight connect run; `except`: agents it leaves alone. */
+  connectAgents: (except?: readonly InboxAgentId[]) => Promise<InboxConnectReport>;
 }
 
 interface Problem {
@@ -405,10 +407,12 @@ async function connect(ctx: OrcaAgentsContext, options: ConnectOptions, mcp: rea
   const lane = laneOf(ctx.dataDir);
   const changed = new Set<InboxAgentId>();
   const problems: Problem[] = [];
-  // (a) Upstream's run: every agent found that has no record.
-  const report = await ctx.connectAgents();
+  // (a) Upstream's run: every agent found that has no record, and Plannotator's own entries whose program is gone.
+  // An excepted agent with a record is left out, so the run never rewrites its entry.
+  const records = readInboxAgents(ctx.dataDir).agents;
+  const report = await ctx.connectAgents(INBOX_AGENT_IDS.filter((id) => except.has(id) && records[id]));
   if (report.skipped) return { v: 1, agents: await rowsOf(options, mcp, readMemory(ctx.dataDir), lane.left), changed: [], problems: [], skipped: report.skipped };
-  for (const id of report.added) changed.add(id);
+  for (const id of [...report.added, ...(report.updated ?? [])]) changed.add(id);
   for (const failure of report.failed) problems.push({ agent: failure.agent, reason: tidy(failure.reason, e) });
   const memory = readMemory(ctx.dataDir);
 

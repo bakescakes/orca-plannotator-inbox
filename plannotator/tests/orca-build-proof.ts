@@ -179,6 +179,7 @@ try {
 
   const settings = await getJson(base, "/api/inbox/settings?store=0");
   check(JSON.stringify(settings.mcp_command) === JSON.stringify(mcpCommand), "the plugin's MCP command was not used");
+  check(!settings.mcp_entry || JSON.stringify(settings.mcp_entry.command) === JSON.stringify(mcpCommand), "the settings name another entry than the plugin's");
   // The catalog's projects are imported in every build; the `projects` group marks them for the window's list.
   const list = await until(() => getJson(base, "/api/inbox/threads"), (v: any) => (v.projects ?? []).some((p: any) => (projectsOn ? p.orca_imported : p.root === project)), "the empty catalog project was not imported");
   const imported = list.projects.filter((p: any) => (projectsOn ? p.orca_imported : p.root === project));
@@ -285,7 +286,8 @@ try {
     check(!existsSync(join(cwd, "packages/ui/components/inbox-thread/orca-marks.tsx")), "the Orca marks file is in a build without mark-faces");
     stockWithout("mark-faces", "packages/ui/components/inbox-thread/icons.tsx", "orca-marks", "stockOwnMark");
     stockWithout("mark-faces", "packages/inbox/icons.tsx", "'mark:'");
-    stockWithout("mark-faces", "packages/inbox/agents/AgentMark.tsx", "markHost");
+    // Plannotator's own `markHost` (0.29.21) is its business, as the other lines of its own are.
+    if (!nativeMarks) stockWithout("mark-faces", "packages/inbox/agents/AgentMark.tsx", "markHost");
     stockWithout("mark-faces", "packages/core/inbox-types.ts", "an agent that runs through a host of its own");
     if (!nativeMarks) {
       check(types.INBOX_MARK_FACE === undefined, "the source knows mark: faces without mark-faces");
