@@ -444,3 +444,224 @@ test('all agents together, and nothing is ever written for Antigravity', async (
   assert.equal(await readFile(t.json, 'utf8'), '{}\n')
   assert.equal(existsSync(join(t.home, '.gemini')), false)
 })
+
+// ------------------------------------------------- Claude Code: Orca's Claude accounts (#34)
+
+/** An Orca profile folder with Claude accounts, as Orca lays them out: `claude-profiles/<id>/{profile.json,home}`. */
+async function accountsSetup(accounts: Record<string, unknown | null>, overrides: Partial<ConnectDeps> = {}) {
+  const t = await setup(overrides)
+  const orcaProfile = join(t.home, 'orca-profile')
+  const root = join(orcaProfile, 'claude-profiles')
+  const files: Record<string, string> = {}
+  for (const [id, config] of Object.entries(accounts)) {
+    await mkdir(join(root, id, 'home'), { recursive: true })
+    await writeFile(join(root, id, 'profile.json'), JSON.stringify({ version: 1 }))
+    files[id] = join(root, id, 'home', '.claude.json')
+    if (config !== null) await writeFile(files[id]!, JSON.stringify(config))
+  }
+  // Not an account: no profile.json. And the pointer Orca keeps beside them.
+  await mkdir(join(root, 'stray', 'home'), { recursive: true })
+  await writeFile(join(root, 'selected-host'), join(root, 'a', 'home'))
+  return { ...t, deps: { ...t.deps, orcaProfile }, root, files }
+}
+
+const ENTRY = { type: 'stdio', command: LAUNCHER, args: [], env: {} }
+
+test('claude: every Orca Claude account gets the entry, not only the default configuration', async () => {
+  const t = await accountsSetup({ a: { mcpServers: { paper: { command: '/bin/paper' } } }, b: null })
+  await writeFile(t.claude, JSON.stringify({ mcpServers: {} }))
+  assert.equal((await claudeLink(t.deps)).state, 'absent')
+  assert.deepEqual(await connectClaude(t.deps), { ok: true, changed: true, message: 'Claude Code is connected. It applies to chats started from now on.' })
+  assert.deepEqual(JSON.parse(await readFile(t.claude, 'utf8')).mcpServers['plannotator-inbox'], ENTRY)
+  assert.deepEqual(JSON.parse(await readFile(t.files.a!, 'utf8')).mcpServers, { paper: { command: '/bin/paper' }, 'plannotator-inbox': ENTRY })
+  assert.deepEqual(JSON.parse(await readFile(t.files.b!, 'utf8')).mcpServers['plannotator-inbox'], ENTRY, 'an account Claude has not written yet gets a file')
+  assert.equal(existsSync(join(t.root, 'stray', 'home', '.claude.json')), false, 'a folder without profile.json is not an account')
+  assert.equal((await claudeLink(t.deps)).state, 'connected')
+  assert.equal((await connectClaude(t.deps)).message, 'Claude Code is already connected.')
+
+  assert.equal((await disconnectClaude(t.deps)).message, 'Claude Code is disconnected.')
+  assert.deepEqual(JSON.parse(await readFile(t.claude, 'utf8')), { mcpServers: {} })
+  assert.deepEqual(JSON.parse(await readFile(t.files.a!, 'utf8')), { mcpServers: { paper: { command: '/bin/paper' } } })
+  assert.equal((await claudeLink(t.deps)).state, 'absent')
+})
+
+test('claude: one account still to connect is reported, and Connect finishes it', async () => {
+  const t = await accountsSetup({ a: { mcpServers: { 'plannotator-inbox': ENTRY } }, b: { mcpServers: {} } })
+  await writeFile(t.claude, JSON.stringify({ mcpServers: { 'plannotator-inbox': ENTRY } }))
+  const link = await claudeLink(t.deps)
+  assert.equal(link.state, 'absent')
+  assert.match(link.detail, /1 of 3 Claude configurations/)
+  assert.equal(link.partly, true, 'the connected ones can still be disconnected')
+  await connectClaude(t.deps)
+  assert.equal((await claudeLink(t.deps)).state, 'connected')
+  assert.deepEqual(JSON.parse(await readFile(t.files.b!, 'utf8')).mcpServers['plannotator-inbox'], ENTRY)
+})
+
+test('claude: an account’s plain Plannotator entry is replaced and put back; an account’s own server is left alone', async () => {
+  const stock = { type: 'stdio', command: '/Users/someone/.local/bin/plannotator', args: ['inbox', 'mcp'], env: { PLANNOTATOR_DATA_DIR: '/data/inbox' } }
+  const custom = { mcpServers: { 'plannotator-inbox': { type: 'stdio', command: 'python3', args: ['/opt/other/mcp.py'] } } }
+  const t = await accountsSetup({ a: { mcpServers: { 'plannotator-inbox': stock } }, b: custom })
+  await writeFile(t.claude, JSON.stringify({ mcpServers: {} }))
+  assert.equal((await claudeLink(t.deps)).state, 'plannotator')
+  assert.equal((await connectClaude(t.deps)).ok, true)
+  assert.deepEqual(JSON.parse(await readFile(t.files.a!, 'utf8')).mcpServers['plannotator-inbox'], {
+    ...ENTRY,
+    env: { PLANNOTATOR_DATA_DIR: '/data/inbox', PLANNOTATOR_BIN: '/Users/someone/.local/bin/plannotator' }
+  })
+  assert.deepEqual(JSON.parse(await readFile(t.files.b!, 'utf8')), custom)
+  const link = await claudeLink(t.deps)
+  assert.equal(link.state, 'connected')
+  assert.match(link.detail, /claude-profiles[\\/]b[\\/]home keeps its own `plannotator-inbox` server/)
+
+  assert.equal((await disconnectClaude(t.deps)).message, 'Claude Code is back on its earlier Plannotator entry.')
+  assert.deepEqual(JSON.parse(await readFile(t.files.a!, 'utf8')).mcpServers['plannotator-inbox'], stock)
+  assert.deepEqual(JSON.parse(await readFile(t.claude, 'utf8')), { mcpServers: {} })
+  assert.deepEqual(JSON.parse(await readFile(t.files.b!, 'utf8')), custom)
+})
+
+test('claude: without a default configuration, only Orca’s accounts are written', async () => {
+  const t = await accountsSetup({ a: { mcpServers: {} } })
+  await connectClaude(t.deps)
+  assert.equal(existsSync(t.claude), false, '~/.claude.json is not created when Claude Code never made one')
+  assert.deepEqual(JSON.parse(await readFile(t.files.a!, 'utf8')).mcpServers['plannotator-inbox'], ENTRY)
+  assert.equal((await claudeLink(t.deps)).state, 'connected')
+})
+
+test('claude: its own command line is pointed at each account with CLAUDE_CONFIG_DIR', async () => {
+  const seen: (string | undefined)[] = []
+  let t: Awaited<ReturnType<typeof accountsSetup>>
+  const run: RunCli = async (_file, args, env) => {
+    const file = env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, '.claude.json') : t.claude
+    if (args[1] === 'add-json') seen.push(env.CLAUDE_CONFIG_DIR)
+    const config = JSON.parse(await readFile(file, 'utf8'))
+    if (args[1] === 'remove') delete config.mcpServers[args[4]!]
+    if (args[1] === 'add-json') config.mcpServers[args[4]!] = JSON.parse(args[5]!)
+    await writeFile(file, JSON.stringify(config))
+    return { code: 0, output: '' }
+  }
+  t = await accountsSetup({ a: { mcpServers: {} } }, { run, find: (name) => (name === 'claude' ? '/bin/claude' : null) })
+  await writeFile(t.claude, JSON.stringify({ mcpServers: {} }))
+  await connectClaude(t.deps)
+  assert.deepEqual(seen, [undefined, join(t.root, 'a', 'home')])
+  assert.equal((await claudeLink(t.deps)).state, 'connected')
+})
+
+// ---------------------------------------------------------- OpenCode 2: `mcp.servers` (#35)
+
+const OURS_2 = { type: 'local', command: [LAUNCHER] }
+
+/** OpenCode whose `opencode --version` answers `answer`; counts how often it is asked. */
+function versionRun(answer: string) {
+  const asked = { count: 0 }
+  const run: RunCli = async (_file, args) => {
+    assert.deepEqual(args, ['--version'])
+    asked.count += 1
+    return { code: 0, output: answer }
+  }
+  return { run, asked }
+}
+
+test('opencode 2: the entry goes under mcp.servers, without enabled, and disconnect gives the file back byte for byte', async () => {
+  const { run, asked } = versionRun('opencode v2.4.1')
+  const t = await openCodeSetup({ run })
+  const before = `{\n  "$schema": "https://opencode.ai/config.json",\n  "mcp": {\n    "paper": { "type": "remote", "url": "http://127.0.0.1:1/mcp" }\n  }\n}\n`
+  await writeFile(t.json, before)
+  assert.equal((await openCodeLink(t.deps)).state, 'absent')
+  await connectOpenCode(t.deps)
+  const parsed = JSON.parse(await readFile(t.json, 'utf8'))
+  assert.deepEqual(parsed.mcp.servers, { 'plannotator-inbox': OURS_2 })
+  assert.equal(parsed.mcp['plannotator-inbox'], undefined, 'nothing straight under mcp, which OpenCode 2 drops')
+  assert.deepEqual(parsed.mcp.paper, { type: 'remote', url: 'http://127.0.0.1:1/mcp' })
+  assert.equal((await openCodeLink(t.deps)).state, 'connected')
+  assert.equal(asked.count, 1, 'the version is asked once, then known from mcp.servers')
+  assert.equal((await disconnectOpenCode(t.deps)).message, 'OpenCode is disconnected.')
+  assert.equal(await readFile(t.json, 'utf8'), before)
+})
+
+test('opencode 2: a settings file without mcp gets mcp.servers, and loses both again', async () => {
+  const t = await openCodeSetup({ run: versionRun('2.0.0').run })
+  await writeFile(t.json, '{}\n')
+  await connectOpenCode(t.deps)
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': OURS_2 } } })
+  await disconnectOpenCode(t.deps)
+  assert.equal(await readFile(t.json, 'utf8'), '{}\n')
+})
+
+test('opencode 2: an existing mcp.servers says so without asking the command line', async () => {
+  const run: RunCli = async () => assert.fail('the version is known from the settings')
+  const t = await openCodeSetup({ run })
+  const before = `{\n  "mcp": {\n    "servers": {\n      "a": { "type": "local", "command": ["a"] }\n    }\n  }\n}\n`
+  await writeFile(t.json, before)
+  await connectOpenCode(t.deps)
+  assert.deepEqual((parseJsonc(await readFile(t.json, 'utf8')).value.mcp as Record<string, Record<string, unknown>>).servers, {
+    'plannotator-inbox': OURS_2,
+    a: { type: 'local', command: ['a'] }
+  })
+  await disconnectOpenCode(t.deps)
+  assert.equal(await readFile(t.json, 'utf8'), before)
+})
+
+test('opencode 2: the entry an OpenCode 1 Connect left under mcp is replaced by one OpenCode 2 reads', async () => {
+  const t = await openCodeSetup({ run: versionRun('opencode v2.4.1').run })
+  await writeFile(t.json, `{\n  "mcp": {\n    "plannotator-inbox": ${JSON.stringify(OURS)}\n  }\n}\n`)
+  assert.equal((await openCodeLink(t.deps)).state, 'absent')
+  await connectOpenCode(t.deps)
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': OURS_2 } } })
+  assert.equal((await openCodeLink(t.deps)).state, 'connected')
+  await disconnectOpenCode(t.deps)
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: {} })
+})
+
+test('opencode 2: moving an OpenCode 1 Connect keeps its environment, and Disconnect still puts the earlier Plannotator entry back', async () => {
+  // OpenCode 1: a plain Plannotator entry, connected by this plugin (which saves it), then OpenCode 2 is installed.
+  const stock = { type: 'local', command: ['/Users/someone/.local/bin/plannotator', 'inbox', 'mcp'], enabled: true, environment: { PLANNOTATOR_DATA_DIR: '/data/inbox' } }
+  let version = '1.14.3'
+  const run: RunCli = async (_cli, args) => (args[0] === '--version' ? { code: 0, output: version } : { code: 1, output: '' })
+  const v1 = await openCodeSetup({ run })
+  await writeFile(v1.json, `{\n  "mcp": {\n    "plannotator-inbox": ${JSON.stringify(stock)}\n  }\n}\n`)
+  await connectOpenCode(v1.deps)
+  const moved = { ...OURS, environment: { PLANNOTATOR_DATA_DIR: '/data/inbox', PLANNOTATOR_BIN: '/Users/someone/.local/bin/plannotator' } }
+  assert.deepEqual(parseJsonc(await readFile(v1.json, 'utf8')).value, { mcp: { 'plannotator-inbox': moved } })
+
+  version = 'opencode v2.4.1'
+  const t = { ...v1, deps: { ...v1.deps } } // fresh deps: the version cache is per set of deps
+  assert.equal((await openCodeLink(t.deps)).state, 'absent')
+  await connectOpenCode(t.deps)
+  const { enabled: _enabled, ...moved2 } = moved
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': moved2 } } }, 'the environment comes along')
+  assert.equal((await disconnectOpenCode(t.deps)).message, 'OpenCode is back on its earlier Plannotator entry.')
+  const { enabled: _on, ...stock2 } = stock
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': stock2 } } }, 'in OpenCode 2’s shape')
+})
+
+test('opencode 2: Plannotator’s plain entry under mcp.servers is replaced and put back byte for byte', async () => {
+  const t = await openCodeSetup({ run: versionRun('opencode v2.4.1').run })
+  const stock = `{ "type": "local", "command": ["/Users/someone/.local/bin/plannotator", "inbox", "mcp"] }`
+  const before = `{\n  "mcp": {\n    "servers": {\n      "plannotator-inbox": ${stock}\n    }\n  }\n}\n`
+  await writeFile(t.json, before)
+  assert.equal((await openCodeLink(t.deps)).state, 'plannotator')
+  await connectOpenCode(t.deps)
+  assert.deepEqual((parseJsonc(await readFile(t.json, 'utf8')).value.mcp as Record<string, Record<string, unknown>>).servers!['plannotator-inbox'], {
+    ...OURS_2,
+    environment: { PLANNOTATOR_BIN: '/Users/someone/.local/bin/plannotator' }
+  })
+  assert.equal((await disconnectOpenCode(t.deps)).message, 'OpenCode is back on its earlier Plannotator entry.')
+  assert.equal(await readFile(t.json, 'utf8'), before)
+})
+
+test('opencode 1: an older OpenCode keeps the entry straight under mcp', async () => {
+  const t = await openCodeSetup({ run: versionRun('1.14.3').run })
+  await writeFile(t.json, '{}\n')
+  await connectOpenCode(t.deps)
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { 'plannotator-inbox': OURS } })
+})
+
+test('opencode 2: an mcp.servers that is not an object is left alone', async () => {
+  const t = await openCodeSetup({ run: versionRun('opencode v2.4.1').run })
+  await writeFile(t.json, '{ "mcp": { "servers": [] } }\n')
+  const link = await openCodeLink(t.deps)
+  assert.equal(link.state, 'other')
+  assert.match(link.detail, /`mcp\.servers` is not an object/)
+  assert.equal((await connectOpenCode(t.deps)).ok, false)
+  assert.equal(await readFile(t.json, 'utf8'), '{ "mcp": { "servers": [] } }\n')
+})

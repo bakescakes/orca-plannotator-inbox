@@ -13,8 +13,8 @@
 // restarts or signals an agent, and never writes any other agent's settings itself.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, delimiter, isAbsolute, join } from 'node:path'
+import { copyFile, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, delimiter, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { KeyValue } from './ledger'
 import type { Env } from './paths'
@@ -51,6 +51,8 @@ export type ConnectDeps = {
   env: Env
   /** Absolute path of the launcher in the shared folder. */
   launcher: string
+  /** Orca's profile folder (its user data); its `claude-profiles` hold the Claude accounts Orca runs chats under. */
+  orcaProfile?: string | null
   store: KeyValue
   run?: RunCli
   /** Finds an agent's own CLI; null when it is not installed. */
@@ -121,32 +123,71 @@ async function writeChecked(deps: ConnectDeps, name: string, path: string, befor
 }
 
 // ---------------------------------------------------------------- Claude Code
+//
+// Claude Code keeps its MCP servers in `<config folder>/.claude.json`. The config folder is
+// `$CLAUDE_CONFIG_DIR`, or `~/.claude.json` when that is unset. Orca can run Claude chats under its
+// own Claude accounts: each account is `<Orca profile>/claude-profiles/<id>/home` (beside a
+// `profile.json`), handed to the chat as `CLAUDE_CONFIG_DIR`. This worker runs with none of those
+// set, so a chat on an Orca account would never read an entry written only to the worker's own
+// config. Connect therefore writes every Claude configuration Orca's chats can use: the default one
+// and each Orca account.
 
-function claudeConfig(deps: ConnectDeps): string {
-  const dir = (deps.env.CLAUDE_CONFIG_DIR ?? '').trim()
-  return dir ? join(dir, '.claude.json') : join(deps.home, '.claude.json')
+/** One Claude Code configuration: `dir` is its `CLAUDE_CONFIG_DIR`, null for the default. */
+type ClaudeTarget = { dir: string | null; file: string; plugins: string; key: string; account: boolean }
+type ClaudeState = { target: ClaudeTarget; state: AgentLink['state']; detail: string; current: Awaited<ReturnType<typeof readClaude>> }
+
+const CLAUDE_TEXT = {
+  connected: 'New Claude chats in Orca reach the Inbox as Orca chats.',
+  plannotator: 'Runs Plannotator directly: messages arrive, but replies do not come back into Orca chats.',
+  other: 'Has its own `plannotator-inbox` server, which this plugin leaves alone.',
+  builtin: 'Plannotator’s own Claude Code plugin is installed and already handles Orca chats.',
+  absent: 'Not connected yet.'
+} as const
+
+async function isFolder(path: string): Promise<boolean> {
+  return stat(path).then((info) => info.isDirectory(), () => false)
 }
 
-async function readClaude(deps: ConnectDeps): Promise<{ config: Record<string, unknown>; entry: unknown; signature: string } | null> {
-  const path = claudeConfig(deps)
+/** The default configuration, then each Orca Claude account, in a stable order. */
+export async function claudeTargets(deps: ConnectDeps): Promise<ClaudeTarget[]> {
+  const own = (deps.env.CLAUDE_CONFIG_DIR ?? '').trim() || null
+  const base: ClaudeTarget = {
+    dir: own,
+    file: own ? join(own, '.claude.json') : join(deps.home, '.claude.json'),
+    plugins: join(own ?? join(deps.home, '.claude'), 'plugins', 'installed_plugins.json'),
+    key: CLAUDE_ORIGINAL,
+    account: false
+  }
+  const accounts: ClaudeTarget[] = []
+  const root = deps.orcaProfile ? join(deps.orcaProfile, 'claude-profiles') : null
+  for (const name of root ? (await readdir(root).catch(() => [] as string[])).sort() : []) {
+    const dir = join(root!, name, 'home')
+    if (!existsSync(join(root!, name, 'profile.json')) || !(await isFolder(dir))) continue
+    if (own !== null && resolve(own) === resolve(dir)) continue
+    accounts.push({ dir, file: join(dir, '.claude.json'), plugins: join(dir, 'plugins', 'installed_plugins.json'), key: `${CLAUDE_ORIGINAL}:${name}`, account: true })
+  }
+  // With Orca accounts, the default configuration counts only when Claude Code has created it.
+  return accounts.length > 0 && !existsSync(base.file) ? accounts : [base, ...accounts]
+}
+
+async function readClaude(target: ClaudeTarget): Promise<{ config: Record<string, unknown>; entry: unknown; signature: string } | null> {
   let text: string
   let info
   try {
-    info = await stat(path)
-    text = await readFile(path, 'utf8')
+    info = await stat(target.file)
+    text = await readFile(target.file, 'utf8')
   } catch {
     return null
   }
   const config: unknown = JSON.parse(text)
-  if (!isRecord(config)) throw new Error('Claude Code’s settings file has an unknown shape.')
+  if (!isRecord(config)) throw new Error(`Claude Code’s settings file (${target.file}) has an unknown shape.`)
   const servers = isRecord(config.mcpServers) ? config.mcpServers : {}
   return { config, entry: servers[SERVER], signature: `${info.mtimeMs}:${info.size}` }
 }
 
-async function hasPlannotatorClaudePlugin(deps: ConnectDeps): Promise<boolean> {
+async function hasPlannotatorClaudePlugin(target: ClaudeTarget): Promise<boolean> {
   try {
-    const dir = (deps.env.CLAUDE_CONFIG_DIR ?? '').trim() || join(deps.home, '.claude')
-    const installed: unknown = JSON.parse(await readFile(join(dir, 'plugins', 'installed_plugins.json'), 'utf8'))
+    const installed: unknown = JSON.parse(await readFile(target.plugins, 'utf8'))
     const plugins = isRecord(installed) && isRecord(installed.plugins) ? installed.plugins : {}
     return Object.entries(plugins).some(([name, value]) => /^plannotator@/.test(name) && (!Array.isArray(value) || value.length > 0))
   } catch {
@@ -154,35 +195,62 @@ async function hasPlannotatorClaudePlugin(deps: ConnectDeps): Promise<boolean> {
   }
 }
 
-export async function claudeLink(deps: ConnectDeps): Promise<AgentLink> {
-  const link = (state: AgentLink['state'], detail: string): AgentLink => ({ agent: 'claude', name: 'Claude Code', state, detail })
+async function claudeState(deps: ConnectDeps, target: ClaudeTarget): Promise<ClaudeState> {
+  const result = (state: AgentLink['state'], detail: string, current: ClaudeState['current'] = null): ClaudeState => ({ target, state, detail, current })
   let current
   try {
-    current = await readClaude(deps)
+    current = await readClaude(target)
   } catch (error) {
-    return link('other', errorText(error))
+    return result('other', errorText(error))
   }
   const entry = current?.entry
-  if (isRecord(entry) && entry.command === deps.launcher) return link('connected', 'New Claude chats in Orca reach the Inbox as Orca chats.')
+  if (isRecord(entry) && entry.command === deps.launcher) return result('connected', CLAUDE_TEXT.connected, current)
   if (entry !== undefined) {
-    if (isRecord(entry) && isPlannotatorCommand(entry.command, entry.args ?? [])) {
-      return link('plannotator', 'Runs Plannotator directly: messages arrive, but replies do not come back into Orca chats.')
-    }
-    return link('other', 'Has its own `plannotator-inbox` server, which this plugin leaves alone.')
+    if (isRecord(entry) && isPlannotatorCommand(entry.command, entry.args ?? [])) return result('plannotator', CLAUDE_TEXT.plannotator, current)
+    return result('other', CLAUDE_TEXT.other, current)
   }
-  if (await hasPlannotatorClaudePlugin(deps)) return link('builtin', 'Plannotator’s own Claude Code plugin is installed and already handles Orca chats.')
-  if (current === null && (deps.find ?? ((name) => findOnPath(name, deps.env, deps.home)))('claude') === null) {
-    return link('missing', 'Claude Code was not found on this computer.')
-  }
-  return link('absent', 'Not connected yet.')
+  if (await hasPlannotatorClaudePlugin(target)) return result('builtin', CLAUDE_TEXT.builtin, current)
+  return result('absent', CLAUDE_TEXT.absent, current)
 }
 
-async function setClaudeEntry(deps: ConnectDeps, entry: Json | null): Promise<void> {
+async function claudeStates(deps: ConnectDeps): Promise<ClaudeState[]> {
+  return Promise.all((await claudeTargets(deps)).map((target) => claudeState(deps, target)))
+}
+
+/** Where a configuration is, in words: "the default Claude configuration" or an Orca account's folder. */
+const claudeWhere = (target: ClaudeTarget): string => (target.account ? `the Orca Claude account in ${target.dir}` : 'the default Claude configuration')
+
+export async function claudeLink(deps: ConnectDeps): Promise<AgentLink> {
+  const link = (state: AgentLink['state'], detail: string): AgentLink => ({ agent: 'claude', name: 'Claude Code', state, detail })
+  const states = await claudeStates(deps)
+  const one = states.length === 1 ? states[0]! : null
+  if (one && one.state === 'absent' && one.current === null && (deps.find ?? ((name) => findOnPath(name, deps.env, deps.home)))('claude') === null) {
+    return link('missing', 'Claude Code was not found on this computer.')
+  }
+  if (one) return link(one.state, one.detail)
+  // Several configurations: Connect has work while any of them can still be connected.
+  const open = states.filter((state) => state.state === 'absent' || state.state === 'plannotator')
+  if (open.length > 0) {
+    const state = open.some((entry) => entry.state === 'plannotator') ? 'plannotator' : 'absent'
+    const result = link(state, `${CLAUDE_TEXT[state]} (${open.length} of ${states.length} Claude configurations, including Orca’s Claude accounts.)`)
+    // The ones already connected can still be disconnected.
+    return states.some((entry) => entry.state === 'connected') ? { ...result, partly: true } : result
+  }
+  if (states.some((state) => state.state === 'connected')) {
+    const left = states.filter((state) => state.state === 'other')
+    return link('connected', left.length === 0 ? CLAUDE_TEXT.connected : `${CLAUDE_TEXT.connected} ${left.map((state) => claudeWhere(state.target)).join(', ')} keeps its own \`plannotator-inbox\` server.`)
+  }
+  if (states.every((state) => state.state === 'builtin')) return link('builtin', CLAUDE_TEXT.builtin)
+  return link('other', states.find((state) => state.state === 'other')!.detail)
+}
+
+async function setClaudeEntry(deps: ConnectDeps, target: ClaudeTarget, entry: Json | null): Promise<void> {
   const cli = (deps.find ?? ((name) => findOnPath(name, deps.env, deps.home)))('claude')
   if (cli) {
     // Claude Code's own command knows where its settings live and locks the file while it writes.
     const run = deps.run ?? defaultRun
     const env = cliEnv(deps.env)
+    if (target.dir !== null) env.CLAUDE_CONFIG_DIR = target.dir
     const removed = await run(cli, ['mcp', 'remove', '--scope', 'user', SERVER], env)
     if (entry === null) {
       if (removed.code === 0) return
@@ -191,54 +259,62 @@ async function setClaudeEntry(deps: ConnectDeps, entry: Json | null): Promise<vo
       if (added.code === 0) return
     }
     // Fall through: check what the file says, and edit it directly when the command did not do it.
-    const now = await readClaude(deps).catch(() => null)
+    const now = await readClaude(target).catch(() => null)
     if (entry === null ? now?.entry === undefined : JSON.stringify(now?.entry) === JSON.stringify(entry)) return
   }
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const current = await readClaude(deps)
+    const current = await readClaude(target)
     const config = current?.config ?? {}
     const servers = { ...(isRecord(config.mcpServers) ? config.mcpServers : {}) }
     if (entry === null) delete servers[SERVER]
     else servers[SERVER] = entry
     const next = `${JSON.stringify({ ...config, mcpServers: servers }, null, 2)}\n`
     // Claude Code rewrites this file often. Write only if it has not changed since it was read.
-    const path = claudeConfig(deps)
-    const before = await stat(path).then((info) => `${info.mtimeMs}:${info.size}`, () => null)
+    const before = await stat(target.file).then((info) => `${info.mtimeMs}:${info.size}`, () => null)
     if (current !== null && before !== current.signature) continue
-    await writeAtomic(path, next)
+    await writeAtomic(target.file, next)
     return
   }
   throw new Error('Claude Code’s settings kept changing; nothing was written. Try again.')
 }
 
-export async function connectClaude(deps: ConnectDeps): Promise<AgentResult> {
-  const link = await claudeLink(deps)
-  if (link.state === 'connected') return { ok: true, message: 'Claude Code is already connected.' }
-  if (link.state === 'builtin' || link.state === 'missing' || link.state === 'other') return { ok: link.state !== 'other', message: `Claude Code: ${link.detail}` }
+async function connectClaudeTarget(deps: ConnectDeps, state: ClaudeState): Promise<void> {
   // What the earlier Plannotator entry set for its server (which Inbox, which binary) still applies:
   // the launcher starts the same server and reads the same variables.
   const env: Record<string, string> = {}
-  if (link.state === 'plannotator') {
-    const current = await readClaude(deps)
-    await deps.store.set(CLAUDE_ORIGINAL, current!.entry as Json)
-    const entry = isRecord(current!.entry) ? current!.entry : {}
+  if (state.state === 'plannotator') {
+    await deps.store.set(state.target.key, state.current!.entry as Json)
+    const entry = isRecord(state.current!.entry) ? state.current!.entry : {}
     for (const [name, value] of Object.entries(isRecord(entry.env) ? entry.env : {})) {
       if (typeof value === 'string') env[name] = value
     }
     // The launcher looks for Plannotator itself; a binary that entry named by its full path is the one to run.
     if (typeof entry.command === 'string' && isAbsolute(entry.command) && !env.PLANNOTATOR_BIN) env.PLANNOTATOR_BIN = entry.command
   }
-  await setClaudeEntry(deps, { type: 'stdio', command: deps.launcher, args: [], env })
+  await setClaudeEntry(deps, state.target, { type: 'stdio', command: deps.launcher, args: [], env })
+}
+
+export async function connectClaude(deps: ConnectDeps): Promise<AgentResult> {
+  const link = await claudeLink(deps)
+  if (link.state === 'connected') return { ok: true, message: 'Claude Code is already connected.' }
+  if (link.state === 'builtin' || link.state === 'missing' || link.state === 'other') return { ok: link.state !== 'other', message: `Claude Code: ${link.detail}` }
+  for (const state of await claudeStates(deps)) {
+    if (state.state === 'absent' || state.state === 'plannotator') await connectClaudeTarget(deps, state)
+  }
   return { ok: true, changed: true, message: 'Claude Code is connected. It applies to chats started from now on.' }
 }
 
 export async function disconnectClaude(deps: ConnectDeps): Promise<AgentResult> {
-  const link = await claudeLink(deps)
-  if (link.state !== 'connected') return { ok: true, message: 'Claude Code was not connected by this plugin.' }
-  const original = await deps.store.get(CLAUDE_ORIGINAL)
-  await setClaudeEntry(deps, isRecord(original) ? (original as Json) : null)
-  await deps.store.delete(CLAUDE_ORIGINAL)
-  return { ok: true, changed: true, restored: isRecord(original), message: isRecord(original) ? 'Claude Code is back on its earlier Plannotator entry.' : 'Claude Code is disconnected.' }
+  const connected = (await claudeStates(deps)).filter((state) => state.state === 'connected')
+  if (connected.length === 0) return { ok: true, message: 'Claude Code was not connected by this plugin.' }
+  let restored = false
+  for (const { target } of connected) {
+    const original = await deps.store.get(target.key)
+    await setClaudeEntry(deps, target, isRecord(original) ? (original as Json) : null)
+    await deps.store.delete(target.key)
+    restored ||= isRecord(original)
+  }
+  return { ok: true, changed: true, restored, message: restored ? 'Claude Code is back on its earlier Plannotator entry.' : 'Claude Code is disconnected.' }
 }
 
 // ---------------------------------------------------------------------- Codex
@@ -453,9 +529,14 @@ export async function disconnectCodex(deps: ConnectDeps): Promise<AgentResult> {
 //
 // Orca runs OpenCode as a native chat (`opencode acp`). Its global settings are JSON with comments
 // in `$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`, as stock
-// Plannotator reads them (packages/server/inbox-agents.ts `openCodeConfigDir`). The server is one
-// member of `mcp`: `{ "type": "local", "command": [argv], "enabled": true, "environment": {…} }`,
-// the shape stock Plannotator tells people to add (packages/inbox/harnesses.ts `hostMcpSnippet`).
+// Plannotator reads them (packages/server/inbox-agents.ts `openCodeConfigDir`). Where the server goes
+// depends on OpenCode's version. OpenCode 1 reads it as one member of `mcp`:
+// `{ "type": "local", "command": [argv], "enabled": true, "environment": {…} }`, the shape stock
+// Plannotator tells people to add (packages/inbox/harnesses.ts `hostMcpSnippet`). OpenCode 2 reads
+// servers only from `mcp.servers`, as `{ "type": "local", "command": [argv], "environment": {…} }`
+// (no `enabled`; `disabled` turns one off), and drops a server written straight under `mcp` without
+// a word. OpenCode 2 is recognised by a settings file that already has `mcp.servers`, else by
+// `opencode --version`; when neither tells, OpenCode 1's shape is kept.
 // Stock never creates or edits these files ("may be JSONC and per project"), so neither does this
 // when there is none: OpenCode without a settings file is `missing`.
 
@@ -464,6 +545,44 @@ const OPENCODE_FILES = ['config.json', 'opencode.json', 'opencode.jsonc'] as con
 /** The ones this edits; `config.json` is OpenCode's older name, read here only to see a server it declares. */
 const OPENCODE_WRITABLE = new Set<string>(['opencode.json', 'opencode.jsonc'])
 const JSONC_MAX = 2 * 1024 * 1024
+
+/** Where `plannotator-inbox` sits in OpenCode 1's settings and in OpenCode 2's. */
+const OPENCODE_SLOT = { 1: ['mcp', SERVER], 2: ['mcp', 'servers', SERVER] } as const
+type OpenCodeMajor = keyof typeof OPENCODE_SLOT
+
+/** `opencode --version` answers, per set of deps: one run per few minutes, not one per panel refresh. */
+const openCodeVersions = new WeakMap<ConnectDeps, { at: number; major: number | null }>()
+const VERSION_TTL_MS = 5 * 60_000
+
+async function openCodeCliMajor(deps: ConnectDeps): Promise<number | null> {
+  const cached = openCodeVersions.get(deps)
+  if (cached && Date.now() - cached.at < VERSION_TTL_MS) return cached.major
+  const find = deps.find ?? ((name) => findOnPath(name, deps.env, deps.home))
+  let major: number | null = null
+  for (const name of ['opencode', 'opencode2']) {
+    const cli = find(name)
+    if (!cli) continue
+    const answer = await (deps.run ?? defaultRun)(cli, ['--version'], cliEnv(deps.env)).catch(() => null)
+    const found = answer && answer.code === 0 ? /(?:^|\s|v)(\d+)\.\d+/.exec(answer.output) : null
+    if (found) {
+      major = Number(found[1])
+      break
+    }
+  }
+  openCodeVersions.set(deps, { at: Date.now(), major })
+  return major
+}
+
+function valueAt(value: unknown, path: readonly string[]): unknown {
+  let at: unknown = value
+  for (const key of path) at = isRecord(at) && Object.prototype.hasOwnProperty.call(at, key) ? at[key] : undefined
+  return at
+}
+
+async function openCodeMajor(deps: ConnectDeps, files: OpenCodeFile[]): Promise<OpenCodeMajor> {
+  if (files.some((file) => file.doc && isRecord(valueAt(file.doc.value, ['mcp', 'servers'])))) return 2
+  return ((await openCodeCliMajor(deps)) ?? 1) >= 2 ? 2 : 1
+}
 
 function openCodeDir(deps: ConnectDeps): string {
   const named = (name: string): string | null => {
@@ -623,7 +742,7 @@ function removal(doc: JsoncDoc, path: string[]): Edit {
 }
 
 type OpenCodeFile = { name: string; path: string; doc: JsoncDoc | null; error: string | null }
-type OpenCodeView = { files: OpenCodeFile[]; withEntry: OpenCodeFile[]; target: OpenCodeFile | null }
+type OpenCodeView = { files: OpenCodeFile[]; withEntry: OpenCodeFile[]; target: OpenCodeFile | null; major: OpenCodeMajor; slot: readonly string[] }
 
 async function readOpenCode(deps: ConnectDeps): Promise<OpenCodeView> {
   const dir = openCodeDir(deps)
@@ -642,15 +761,35 @@ async function readOpenCode(deps: ConnectDeps): Promise<OpenCodeView> {
       files.push({ name, path, doc: null, error: errorText(error) })
     }
   }
-  const withEntry = files.filter((file) => file.doc && isRecord(file.doc.value.mcp) && Object.prototype.hasOwnProperty.call(file.doc.value.mcp, SERVER))
+  const major = await openCodeMajor(deps, files)
+  const slot = OPENCODE_SLOT[major]
+  const withEntry = files.filter((file) => file.doc && valueAt(file.doc.value, slot) !== undefined)
   // A new entry goes in the file OpenCode reads last, so it is the one that counts.
   const writable = files.filter((file) => OPENCODE_WRITABLE.has(file.name))
-  return { files, withEntry, target: writable[writable.length - 1] ?? null }
+  return { files, withEntry, target: writable[writable.length - 1] ?? null, major, slot }
 }
 
-function openCodeEntry(file: OpenCodeFile): Record<string, unknown> | null {
-  const mcp = file.doc!.value.mcp as Record<string, unknown>
-  return isRecord(mcp[SERVER]) ? (mcp[SERVER] as Record<string, unknown>) : null
+function openCodeEntry(file: OpenCodeFile, slot: readonly string[]): Record<string, unknown> | null {
+  const entry = valueAt(file.doc!.value, slot)
+  return isRecord(entry) ? entry : null
+}
+
+/** An OpenCode 1 entry's text in OpenCode 2's shape: no `enabled`; `enabled: false` becomes `disabled: true`. Null when it is not an object. */
+function openCode2Entry(text: string): string | null {
+  let value: unknown
+  try {
+    value = parseJsonc(`{"v":${text}}`).value.v
+  } catch {
+    return null
+  }
+  if (!isRecord(value)) return null
+  const { enabled, ...rest } = value
+  return JSON.stringify(enabled === false ? { ...rest, disabled: true } : rest)
+}
+
+/** The entry an OpenCode 1 Connect left straight under `mcp`, which OpenCode 2 drops: this plugin's own, so it may go. */
+function staleOwnOpenCode(view: OpenCodeView, file: OpenCodeFile, launcher: string): boolean {
+  return view.major === 2 && isOurOpenCode(openCodeEntry(file, OPENCODE_SLOT[1]), launcher)
 }
 
 const isOurOpenCode = (entry: Record<string, unknown> | null, launcher: string): boolean =>
@@ -667,7 +806,7 @@ async function openCodeState(deps: ConnectDeps): Promise<{ link: AgentLink; view
   if (view.withEntry.length > 1) return result('other', 'Declares `plannotator-inbox` in more than one settings file, which this plugin leaves alone.')
   const holder = view.withEntry[0]
   if (holder) {
-    const entry = openCodeEntry(holder)
+    const entry = openCodeEntry(holder, view.slot)
     if (OPENCODE_WRITABLE.has(holder.name) && isOurOpenCode(entry, deps.launcher)) return result('connected', 'New OpenCode chats in Orca reach the Inbox as Orca chats.')
     if (OPENCODE_WRITABLE.has(holder.name) && isPlannotatorOpenCode(entry)) {
       return result('plannotator', 'Runs Plannotator directly: messages arrive, but replies do not come back into Orca chats.')
@@ -675,8 +814,11 @@ async function openCodeState(deps: ConnectDeps): Promise<{ link: AgentLink; view
     return result('other', 'Has its own `plannotator-inbox` server, which this plugin leaves alone.')
   }
   if (view.target) {
-    if (view.target.doc!.value.mcp !== undefined && !isRecord(view.target.doc!.value.mcp)) {
-      return result('other', `${view.target.path}: its \`mcp\` is not an object. This plugin leaves it alone.`)
+    for (let depth = 1; depth < view.slot.length; depth += 1) {
+      const container = valueAt(view.target.doc!.value, view.slot.slice(0, depth))
+      if (container !== undefined && !isRecord(container)) {
+        return result('other', `${view.target.path}: its \`${view.slot.slice(0, depth).join('.')}\` is not an object. This plugin leaves it alone.`)
+      }
     }
     return result('absent', 'Not connected yet.')
   }
@@ -709,11 +851,12 @@ export async function connectOpenCode(deps: ConnectDeps): Promise<AgentResult> {
   const { link, view } = await openCodeState(deps)
   if (link.state === 'connected') return { ok: true, message: 'OpenCode is already connected.' }
   if (link.state === 'missing' || link.state === 'other') return { ok: link.state === 'missing', message: `OpenCode: ${link.detail}` }
-  const entry: Record<string, Json> = { type: 'local', command: [deps.launcher], enabled: true }
+  const entry: Record<string, Json> = view.major === 2 ? { type: 'local', command: [deps.launcher] } : { type: 'local', command: [deps.launcher], enabled: true }
+  const slot = view.slot
   if (link.state === 'plannotator') {
     const file = view.withEntry[0]!
     const doc = file.doc!
-    const old = openCodeEntry(file)!
+    const old = openCodeEntry(file, slot)!
     // What that entry set for its server (which Inbox, which binary) still applies to the launcher.
     const environment: Record<string, string> = {}
     for (const [name, value] of Object.entries(isRecord(old.environment) ? old.environment : {})) {
@@ -722,9 +865,9 @@ export async function connectOpenCode(deps: ConnectDeps): Promise<AgentResult> {
     const binary = (old.command as string[])[0]!
     if (isAbsolute(binary) && !environment.PLANNOTATOR_BIN) environment.PLANNOTATOR_BIN = binary
     if (Object.keys(environment).length > 0) entry.environment = environment
-    const span = doc.spans.get(pathKey(['mcp', SERVER]))!
+    const span = doc.spans.get(pathKey(slot))!
     const expected = structuredClone(doc.value) as Record<string, unknown>
-    ;(expected.mcp as Record<string, unknown>)[SERVER] = entry
+    ;(valueAt(expected, slot.slice(0, -1)) as Record<string, unknown>)[SERVER] = entry
     const next = applyEdits(doc, [{ start: span.start, end: span.end, text: JSON.stringify(entry) }], expected)
     const record: OpenCodeRecord = { path: file.path, original: doc.text.slice(span.start, span.end), added: null, replaced: '' }
     await deps.store.set(OPENCODE_ORIGINAL, record as unknown as Json)
@@ -732,17 +875,43 @@ export async function connectOpenCode(deps: ConnectDeps): Promise<AgentResult> {
     return { ok: true, changed: true, message: 'OpenCode is connected. It applies to chats started from now on.' }
   }
   const file = view.target!
-  const doc = file.doc!
+  // An entry an earlier Connect wrote for OpenCode 1 does nothing on OpenCode 2: it moves. Its
+  // `environment` (which Inbox, which binary) comes along, and so does the Plannotator entry it
+  // replaced, so Disconnect still puts that back (in OpenCode 2's shape).
+  let doc = file.doc!
+  let carried: string | null = null
+  if (staleOwnOpenCode(view, file, deps.launcher)) {
+    const stale = openCodeEntry(file, OPENCODE_SLOT[1])!
+    const environment: Record<string, string> = {}
+    for (const [name, value] of Object.entries(isRecord(stale.environment) ? stale.environment : {})) {
+      if (typeof value === 'string') environment[name] = value
+    }
+    if (Object.keys(environment).length > 0) entry.environment = environment
+    const saved = await deps.store.get(OPENCODE_ORIGINAL)
+    if (isRecord(saved) && saved.path === file.path && typeof saved.original === 'string') carried = openCode2Entry(saved.original)
+    const cleaned = structuredClone(doc.value) as Record<string, unknown>
+    delete (cleaned.mcp as Record<string, unknown>)[SERVER]
+    doc = parseJsonc(applyEdits(doc, [removal(doc, [...OPENCODE_SLOT[1]])], cleaned))
+  }
+  // The entry goes in the deepest container that is already there; the ones missing are added with it.
+  let depth = slot.length - 1
+  while (depth > 0 && !isRecord(valueAt(doc.value, slot.slice(0, depth)))) depth -= 1
+  const container = depth === 0 ? doc.value : (valueAt(doc.value, slot.slice(0, depth)) as Record<string, unknown>)
+  let value: Json = entry
+  for (let at = slot.length - 2; at >= depth; at -= 1) value = { [slot[at + 1]!]: value }
+  const key = slot[depth]!
+  const span = doc.spans.get(pathKey(slot.slice(0, depth)))!
+  const edit = insertion(doc, span.start, span.end, Object.keys(container).length === 0, key, value)
   const expected = structuredClone(doc.value) as Record<string, unknown>
-  const mcp = isRecord(doc.value.mcp) ? doc.value.mcp : null
-  const span = doc.spans.get(pathKey(mcp ? ['mcp'] : []))!
-  const edit = mcp
-    ? insertion(doc, span.start, span.end, Object.keys(mcp).length === 0, SERVER, entry)
-    : insertion(doc, span.start, span.end, Object.keys(doc.value).length === 0, 'mcp', { [SERVER]: entry })
-  expected.mcp = { ...(mcp ?? {}), [SERVER]: entry }
+  const into = depth === 0 ? expected : (valueAt(expected, slot.slice(0, depth)) as Record<string, unknown>)
+  into[key] = value
   const next = applyEdits(doc, [edit], expected)
-  const record: OpenCodeRecord = { path: file.path, original: null, added: edit.text, replaced: doc.text.slice(edit.start, edit.end) }
+  // With a carried Plannotator entry, Disconnect writes it back where this entry sits.
+  const record: OpenCodeRecord = carried
+    ? { path: file.path, original: carried, added: null, replaced: '' }
+    : { path: file.path, original: null, added: edit.text, replaced: doc.text.slice(edit.start, edit.end) }
   await deps.store.set(OPENCODE_ORIGINAL, record as unknown as Json)
+  // Checked against the file as read, before any cleaning above.
   await writeOpenCode(deps, file, next)
   return { ok: true, changed: true, message: 'OpenCode is connected. It applies to chats started from now on.' }
 }
@@ -752,28 +921,38 @@ export async function disconnectOpenCode(deps: ConnectDeps): Promise<AgentResult
   if (link.state !== 'connected') return { ok: true, message: 'OpenCode was not connected by this plugin.' }
   const file = view.withEntry[0]!
   const doc = file.doc!
+  const slot = view.slot
   const saved = await deps.store.get(OPENCODE_ORIGINAL)
   const record = isRecord(saved) && saved.path === file.path ? (saved as unknown as OpenCodeRecord) : null
   const expected = structuredClone(doc.value) as Record<string, unknown>
-  const mcp = expected.mcp as Record<string, unknown>
-  let next: string
+  const container = valueAt(expected, slot.slice(0, -1)) as Record<string, unknown>
+  let next: string | null = null
   if (record?.original) {
     // Plannotator's own entry goes back exactly as it was written.
-    const span = doc.spans.get(pathKey(['mcp', SERVER]))!
-    mcp[SERVER] = parseJsonc(`{"v":${record.original}}`).value.v
+    const span = doc.spans.get(pathKey(slot))!
+    container[SERVER] = parseJsonc(`{"v":${record.original}}`).value.v
     next = applyEdits(doc, [{ start: span.start, end: span.end, text: record.original }], expected)
   } else {
-    delete mcp[SERVER]
+    delete container[SERVER]
     // Where the text Connect added is still there, once and untouched, taking it out gives the file back byte for byte.
     const added = record?.added ?? null
     const at = added ? doc.text.indexOf(added) : -1
-    const exact = added !== null && at !== -1 && doc.text.indexOf(added, at + 1) === -1
-    const restore: Edit[] = exact ? [{ start: at, end: at + added!.length, text: record!.replaced }] : []
-    // Connect added `mcp` itself: it goes too, unless something else was put in it since.
-    const addedMcp = exact && /^\s*"mcp":/.test(added!)
-    if (addedMcp && Object.keys(mcp).length === 0) delete expected.mcp
-    if (exact && (!addedMcp || Object.keys(mcp).length === 0)) next = applyEdits(doc, restore, expected)
-    else next = applyEdits(doc, [removal(doc, ['mcp', SERVER])], expected)
+    if (added !== null && at !== -1 && doc.text.indexOf(added, at + 1) === -1) {
+      // Connect may have added containers too (`mcp`, `servers`): they go again, unless something else was put in them since.
+      const created = slot.slice(0, -1).findIndex((key) => added.trimStart().startsWith(`${JSON.stringify(key)}:`))
+      const restored = structuredClone(expected)
+      let fits = true
+      for (let depth = slot.length - 1; created !== -1 && depth > created; depth -= 1) {
+        const inner = valueAt(restored, slot.slice(0, depth))
+        if (!isRecord(inner) || Object.keys(inner).length > 0) {
+          fits = false
+          break
+        }
+        delete (depth === 1 ? restored : (valueAt(restored, slot.slice(0, depth - 1)) as Record<string, unknown>))[slot[depth - 1]!]
+      }
+      if (fits) next = applyEdits(doc, [{ start: at, end: at + added.length, text: record!.replaced }], restored)
+    }
+    next ??= applyEdits(doc, [removal(doc, [...slot])], expected)
   }
   await writeOpenCode(deps, file, next)
   await deps.store.delete(OPENCODE_ORIGINAL)

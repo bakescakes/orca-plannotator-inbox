@@ -55,6 +55,8 @@ export type AgentLink = {
     | 'absent' // the agent is installed, the Inbox is not connected
     | 'missing' // the agent is not installed (Claude Code, Codex and OpenCode only)
   detail: string
+  /** Some of the agent's configurations already run this plugin's launcher, though `state` says others still need connecting: Disconnect applies. */
+  partly?: boolean
 }
 
 /**
