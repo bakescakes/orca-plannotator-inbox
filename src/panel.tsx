@@ -84,7 +84,7 @@ export function setup(ctx: PanelContext): void {
 
 function Agents({ agents }: { agents: readonly AgentLink[] }) {
   const canConnect = agents.some((agent) => agent.state === 'absent' || agent.state === 'plannotator')
-  const canDisconnect = agents.some((agent) => agent.state === 'connected')
+  const canDisconnect = agents.some((agent) => agent.state === 'connected' || agent.partly === true)
   return (
     <Card title="Agents" description="Which agents send to the Inbox as Orca chats, so replies come back to the chat that asked.">
       <Stack gap="sm">

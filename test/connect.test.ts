@@ -491,6 +491,7 @@ test('claude: one account still to connect is reported, and Connect finishes it'
   const link = await claudeLink(t.deps)
   assert.equal(link.state, 'absent')
   assert.match(link.detail, /1 of 3 Claude configurations/)
+  assert.equal(link.partly, true, 'the connected ones can still be disconnected')
   await connectClaude(t.deps)
   assert.equal((await claudeLink(t.deps)).state, 'connected')
   assert.deepEqual(JSON.parse(await readFile(t.files.b!, 'utf8')).mcpServers['plannotator-inbox'], ENTRY)
@@ -609,6 +610,28 @@ test('opencode 2: the entry an OpenCode 1 Connect left under mcp is replaced by 
   assert.equal((await openCodeLink(t.deps)).state, 'connected')
   await disconnectOpenCode(t.deps)
   assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: {} })
+})
+
+test('opencode 2: moving an OpenCode 1 Connect keeps its environment, and Disconnect still puts the earlier Plannotator entry back', async () => {
+  // OpenCode 1: a plain Plannotator entry, connected by this plugin (which saves it), then OpenCode 2 is installed.
+  const stock = { type: 'local', command: ['/Users/someone/.local/bin/plannotator', 'inbox', 'mcp'], enabled: true, environment: { PLANNOTATOR_DATA_DIR: '/data/inbox' } }
+  let version = '1.14.3'
+  const run: RunCli = async (_cli, args) => (args[0] === '--version' ? { code: 0, output: version } : { code: 1, output: '' })
+  const v1 = await openCodeSetup({ run })
+  await writeFile(v1.json, `{\n  "mcp": {\n    "plannotator-inbox": ${JSON.stringify(stock)}\n  }\n}\n`)
+  await connectOpenCode(v1.deps)
+  const moved = { ...OURS, environment: { PLANNOTATOR_DATA_DIR: '/data/inbox', PLANNOTATOR_BIN: '/Users/someone/.local/bin/plannotator' } }
+  assert.deepEqual(parseJsonc(await readFile(v1.json, 'utf8')).value, { mcp: { 'plannotator-inbox': moved } })
+
+  version = 'opencode v2.4.1'
+  const t = { ...v1, deps: { ...v1.deps } } // fresh deps: the version cache is per set of deps
+  assert.equal((await openCodeLink(t.deps)).state, 'absent')
+  await connectOpenCode(t.deps)
+  const { enabled: _enabled, ...moved2 } = moved
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': moved2 } } }, 'the environment comes along')
+  assert.equal((await disconnectOpenCode(t.deps)).message, 'OpenCode is back on its earlier Plannotator entry.')
+  const { enabled: _on, ...stock2 } = stock
+  assert.deepEqual(parseJsonc(await readFile(t.json, 'utf8')).value, { mcp: { servers: { 'plannotator-inbox': stock2 } } }, 'in OpenCode 2’s shape')
 })
 
 test('opencode 2: Plannotator’s plain entry under mcp.servers is replaced and put back byte for byte', async () => {

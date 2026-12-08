@@ -232,7 +232,9 @@ export async function claudeLink(deps: ConnectDeps): Promise<AgentLink> {
   const open = states.filter((state) => state.state === 'absent' || state.state === 'plannotator')
   if (open.length > 0) {
     const state = open.some((entry) => entry.state === 'plannotator') ? 'plannotator' : 'absent'
-    return link(state, `${CLAUDE_TEXT[state]} (${open.length} of ${states.length} Claude configurations, including Orca’s Claude accounts.)`)
+    const result = link(state, `${CLAUDE_TEXT[state]} (${open.length} of ${states.length} Claude configurations, including Orca’s Claude accounts.)`)
+    // The ones already connected can still be disconnected.
+    return states.some((entry) => entry.state === 'connected') ? { ...result, partly: true } : result
   }
   if (states.some((state) => state.state === 'connected')) {
     const left = states.filter((state) => state.state === 'other')
@@ -772,6 +774,19 @@ function openCodeEntry(file: OpenCodeFile, slot: readonly string[]): Record<stri
   return isRecord(entry) ? entry : null
 }
 
+/** An OpenCode 1 entry's text in OpenCode 2's shape: no `enabled`; `enabled: false` becomes `disabled: true`. Null when it is not an object. */
+function openCode2Entry(text: string): string | null {
+  let value: unknown
+  try {
+    value = parseJsonc(`{"v":${text}}`).value.v
+  } catch {
+    return null
+  }
+  if (!isRecord(value)) return null
+  const { enabled, ...rest } = value
+  return JSON.stringify(enabled === false ? { ...rest, disabled: true } : rest)
+}
+
 /** The entry an OpenCode 1 Connect left straight under `mcp`, which OpenCode 2 drops: this plugin's own, so it may go. */
 function staleOwnOpenCode(view: OpenCodeView, file: OpenCodeFile, launcher: string): boolean {
   return view.major === 2 && isOurOpenCode(openCodeEntry(file, OPENCODE_SLOT[1]), launcher)
@@ -860,9 +875,20 @@ export async function connectOpenCode(deps: ConnectDeps): Promise<AgentResult> {
     return { ok: true, changed: true, message: 'OpenCode is connected. It applies to chats started from now on.' }
   }
   const file = view.target!
-  // An entry an earlier Connect wrote for OpenCode 1 does nothing on OpenCode 2: it goes first.
+  // An entry an earlier Connect wrote for OpenCode 1 does nothing on OpenCode 2: it moves. Its
+  // `environment` (which Inbox, which binary) comes along, and so does the Plannotator entry it
+  // replaced, so Disconnect still puts that back (in OpenCode 2's shape).
   let doc = file.doc!
+  let carried: string | null = null
   if (staleOwnOpenCode(view, file, deps.launcher)) {
+    const stale = openCodeEntry(file, OPENCODE_SLOT[1])!
+    const environment: Record<string, string> = {}
+    for (const [name, value] of Object.entries(isRecord(stale.environment) ? stale.environment : {})) {
+      if (typeof value === 'string') environment[name] = value
+    }
+    if (Object.keys(environment).length > 0) entry.environment = environment
+    const saved = await deps.store.get(OPENCODE_ORIGINAL)
+    if (isRecord(saved) && saved.path === file.path && typeof saved.original === 'string') carried = openCode2Entry(saved.original)
     const cleaned = structuredClone(doc.value) as Record<string, unknown>
     delete (cleaned.mcp as Record<string, unknown>)[SERVER]
     doc = parseJsonc(applyEdits(doc, [removal(doc, [...OPENCODE_SLOT[1]])], cleaned))
@@ -880,7 +906,10 @@ export async function connectOpenCode(deps: ConnectDeps): Promise<AgentResult> {
   const into = depth === 0 ? expected : (valueAt(expected, slot.slice(0, depth)) as Record<string, unknown>)
   into[key] = value
   const next = applyEdits(doc, [edit], expected)
-  const record: OpenCodeRecord = { path: file.path, original: null, added: edit.text, replaced: doc.text.slice(edit.start, edit.end) }
+  // With a carried Plannotator entry, Disconnect writes it back where this entry sits.
+  const record: OpenCodeRecord = carried
+    ? { path: file.path, original: carried, added: null, replaced: '' }
+    : { path: file.path, original: null, added: edit.text, replaced: doc.text.slice(edit.start, edit.end) }
   await deps.store.set(OPENCODE_ORIGINAL, record as unknown as Json)
   // Checked against the file as read, before any cleaning above.
   await writeOpenCode(deps, file, next)
