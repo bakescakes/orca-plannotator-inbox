@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "plannotator-inbox",
   "name": "Plannotator Inbox",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "Brings your Plannotator Inbox replies back into the Orca chat that asked, and connects every agent Plannotator supports. Keeps itself and its Plannotator up to date.",
   "author": {
     "name": "bakescakes",

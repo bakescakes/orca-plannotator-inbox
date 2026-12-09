@@ -137,13 +137,30 @@ export function nativeSession(env) {
   return session
 }
 
+const AGENT_NAMES = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  opencode2: 'OpenCode',
+  gemini: 'Gemini',
+  antigravity: 'Antigravity',
+  pi: 'Pi'
+}
+
+function knownAgentName(value) {
+  if (typeof value !== 'string') return null
+  const key = value.trim().toLowerCase()
+  return Object.hasOwn(AGENT_NAMES, key) ? AGENT_NAMES[key] : null
+}
+
 /** How the chat's agent is shown in the Inbox. Only what the environment actually says. */
 export function agentName(env) {
   if (env.CLAUDE_CODE_ENTRYPOINT || env.CLAUDECODE || env.CLAUDE_CODE_SESSION_ID) return 'Claude'
   if (env.CODEX_THREAD_ID || env.CODEX_HOME || env.CODEX_MANAGED_BY_NPM) return 'Codex'
+  const direct = knownAgentName(env.ORCA_ACP_DIRECT_MCP_AGENT)
+  if (direct) return direct
   const prefix = /^([a-z]+)[0-9]*_/.exec(env.ORCA_AGENT_SESSION_ID ?? '')?.[1]
-  const names = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', gemini: 'Gemini', pi: 'Pi' }
-  return (prefix && names[prefix]) || null
+  return knownAgentName(prefix)
 }
 
 function expandHome(value, home) {
@@ -425,10 +442,12 @@ export function readProof(session, status, worktrees, repos) {
     if (remote || !absolutePath(repo.path)) return null
     project = repo.path
   }
+  const matchedAgent = row.agents.find((agent) => paneSession(agent) === session)
+  const agent = knownAgentName(matchedAgent?.agentType)
   // A bot's home, as Orca marks it: every chat in it is that bot's. A workspace only nested under a
   // bot carries `bot` without `botHome`, and its chats are ordinary chats.
   const bot = row.botHome === true && typeof row.bot === 'string' ? row.bot.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
-  return { session, project, working: row.path, roots: [...new Set([project, row.path])], ...(bot ? { bot } : {}) }
+  return { session, project, working: row.path, roots: [...new Set([project, row.path])], ...(bot ? { bot } : {}), ...(agent ? { agent } : {}) }
 }
 
 /**
@@ -818,7 +837,8 @@ export function enrich(message, context) {
       if (args.agent_session == null) filled.agent_session = proof.session
       const named = typeof args.agent_host === 'string' ? args.agent_host.trim() : ''
       const hasName = typeof args.agent_name === 'string' && args.agent_name.trim() !== ''
-      const name = context.name ?? (named && named !== 'orca' ? named : null)
+      const proofAgent = typeof proof.agent === 'string' && proof.agent.trim() !== '' ? proof.agent.trim() : null
+      const name = context.name ?? proofAgent ?? (named && named !== 'orca' ? named : null)
       const bot = typeof proof.bot === 'string' && proof.bot !== '' ? proof.bot : null
       if (fields.includes('agent_name') && bot) {
         // A bot's chat is named as the bot's, whatever the agent called itself.
