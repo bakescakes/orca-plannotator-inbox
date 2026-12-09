@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { mockHost, mountWorker } from 'orca/testing'
 import { deactivate, start, type Runtime } from '../src/worker'
 import { launcherPath } from '../src/shared'
-import { fakeOrca, mcpClient, tempDir, until } from './fakes'
+import { callTool, fakeOrca, mcpClient, tempDir, until } from './fakes'
 // @ts-expect-error a plain module without types, shared with the updater's own tests
 import { releaseServer } from './release-fakes.mjs'
 // @ts-expect-error the updater is plain JavaScript, copied out of the plugin as it is
@@ -188,7 +188,7 @@ test('the real Orca build: installed, run in Orca mode, replies delivered, agent
     const hello = await mcp.request('initialize', initialize)
     assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
     mcp.notify('notifications/initialized')
-    const sent = await mcp.request('tools/call', { name: 'send_message', arguments: { subject: 'Ship the importer?', body: 'Shall I ship the importer today?', agent_host: 'claude-code', agent_name: 'Claude' } })
+    const sent = await callTool(mcp, 'send_message', { subject: 'Ship the importer?', body: 'Shall I ship the importer today?', agent_host: 'claude-code', agent_name: 'Claude' })
     const text = JSON.stringify(sent)
     assert.notEqual(sent.isError, true, text)
     const messageId = /msg_[A-Za-z0-9_]+/.exec(text)?.[0]

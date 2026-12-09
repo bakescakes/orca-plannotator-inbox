@@ -24,7 +24,7 @@ import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { isRecord } from '../src/util'
-import { chatAgentScript, findClaude, mcpClient, refusingModel, serveInApp, systemEnv, tempDir, until } from './fakes'
+import { chatAgentScript, callTool, findClaude, mcpClient, refusingModel, serveInApp, systemEnv, tempDir, until } from './fakes'
 import { stopProcessesIn } from './own-processes'
 // @ts-expect-error a plain module without types, shared with the updater's own tests
 import { releaseServer } from './release-fakes.mjs'
@@ -201,7 +201,7 @@ test('inside a real Orca with the Orca build: installed by the worker, and a cha
     assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
     mcp.notify('notifications/initialized')
     await mcp.request('tools/list')
-    const sent = JSON.stringify(await mcp.request('tools/call', { name: 'send_message', arguments: { subject: `In-app build trial ${asker}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' } }))
+    const sent = JSON.stringify(await callTool(mcp, 'send_message', { subject: `In-app build trial ${asker}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' }))
     const messageId = /msg_[A-Za-z0-9_]+/.exec(sent)?.[0]
     assert.ok(messageId, sent)
 
