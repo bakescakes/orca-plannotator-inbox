@@ -15,7 +15,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Engine } from '../src/engine'
 import { installShared } from '../src/shared'
-import { fakeOrca, mcpClient, memoryStore, tempDir, until } from './fakes'
+import { callTool, fakeOrca, mcpClient, memoryStore, tempDir, until } from './fakes'
 
 const BINARY = (process.env.PLANNOTATOR_E2E_BIN ?? '').trim()
 const SESSION = 'claude_e2e0000_1111'
@@ -176,7 +176,7 @@ test('a real Plannotator Inbox: an Orca chat sends, the person replies, the repl
     for (const field of ['agent_host', 'agent_session', 'agent_name', 'body']) assert.ok(field in send.inputSchema.properties, `send_message takes ${field}`)
 
     // The agent follows Plannotator's guide and names its own host; the chat is the author anyway.
-    const sent = await mcp.request('tools/call', { name: 'send_message', arguments: { subject: 'Ship the importer?', body: 'Shall I ship the importer today?', agent_host: 'claude-code', agent_name: 'Claude' } })
+    const sent = await callTool(mcp, 'send_message', { subject: 'Ship the importer?', body: 'Shall I ship the importer today?', agent_host: 'claude-code', agent_name: 'Claude' })
     const text = JSON.stringify(sent)
     assert.notEqual(sent.isError, true, text)
     const messageId = /msg_[A-Za-z0-9_]+/.exec(text)?.[0]

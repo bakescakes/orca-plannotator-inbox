@@ -23,7 +23,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { isRecord } from '../src/util'
 import { launcherPath } from '../src/shared'
-import { chatAgentBatch, chatAgentName, chatAgentScript, execProgram, findClaude, mcpClient, orcaAppFolder, refusingModel, serveInApp, spawnProgram, systemEnv, tempDir, until, windowsHomeEnv } from './fakes'
+import { chatAgentBatch, chatAgentName, chatAgentScript, callTool, execProgram, findClaude, mcpClient, orcaAppFolder, refusingModel, serveInApp, spawnProgram, systemEnv, tempDir, until, windowsHomeEnv } from './fakes'
 import { processesIn, stopProcessesIn } from './own-processes'
 
 const text = (name: string): string => (process.env[name] ?? '').trim()
@@ -157,7 +157,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
       mcp.notify('notifications/initialized')
       await mcp.request('tools/list')
-      const sent = JSON.stringify(await mcp.request('tools/call', { name: 'send_message', arguments: { subject: `In-app trial ${session}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' } }))
+      const sent = JSON.stringify(await callTool(mcp, 'send_message', { subject: `In-app trial ${session}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' }))
       const messageId = /msg_[A-Za-z0-9_]+/.exec(sent)?.[0]
       assert.ok(messageId, sent)
       assert.match(sent, /by itself/i)

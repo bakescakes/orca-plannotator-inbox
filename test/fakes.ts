@@ -616,6 +616,17 @@ type WindowProject = { id: string; root: string; picture?: unknown; merged_into?
  * `faultAfterSave: 'lost'` saves the picture and then loses the answer. Any request to a host other
  * than 127.0.0.1 is recorded in `foreign` and fails.
  */
+/** Calls an MCP tool the way an agent does. Plannotator answers `project_unresolved` when git is slow to
+ * say which project a folder belongs to (a busy test machine); it saved nothing and asks for the same call
+ * again, so that answer, and only that one, is retried a few times. */
+export async function callTool(client: ReturnType<typeof mcpClient>, name: string, args: Record<string, unknown>, tries = 4): Promise<Record<string, unknown>> {
+  for (let attempt = 1; ; attempt++) {
+    const result = await client.request('tools/call', { name, arguments: args })
+    if (result.isError !== true || !JSON.stringify(result).includes('project_unresolved') || attempt >= tries) return result
+    await new Promise((resolve) => setTimeout(resolve, 1_000 * attempt))
+  }
+}
+
 export function fakeInboxWindow() {
   const state = {
     serverSession: 'boot-1',
