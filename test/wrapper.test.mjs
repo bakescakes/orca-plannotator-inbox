@@ -67,6 +67,9 @@ test('only a local native Orca chat is treated as one', () => {
   assert.equal(nativeSession({ ...CHAT, ORCA_ENVIRONMENT: 'paired-host' }), null)
   assert.equal(nativeSession({ ...CHAT, ORCA_AGENT_SESSION_ID: 'bad id' }), null)
   assert.equal(agentName({ ORCA_AGENT_SESSION_ID: 'claude_abc' }), 'Claude')
+  assert.equal(agentName({ ORCA_AGENT_SESSION_ID: '7163046d-9c46-4040-8c79-ce03f3dd7acb', ORCA_ACP_DIRECT_MCP_AGENT: 'antigravity' }), 'Antigravity')
+  assert.equal(agentName({ ORCA_AGENT_SESSION_ID: '7163046d-9c46-4040-8c79-ce03f3dd7acb', ORCA_ACP_DIRECT_MCP_AGENT: 'opencode2' }), 'OpenCode')
+  assert.equal(agentName({ ORCA_AGENT_SESSION_ID: '7163046d-9c46-4040-8c79-ce03f3dd7acb', ORCA_ACP_DIRECT_MCP_AGENT: 'unknown' }), null)
   assert.equal(agentName({ ORCA_AGENT_SESSION_ID: 'mystery_abc' }), null)
 })
 
@@ -418,6 +421,20 @@ test('the proof needs this exact live session in one local workspace', () => {
   })
   const nested = readProof(SESSION, statusOf(SESSION), listing([row(WORKTREE, [SESSION], { bot: 'Lighthouse Keeper' })]), repoList())
   assert.deepEqual(nested, PROOF, 'a workspace only nested under a bot is an ordinary chat’s')
+  const agyRow = { path: WORKTREE, repoId: 'repo-1', hostId: null, agents: [{ paneKey: pane(SESSION), agentType: 'antigravity' }] }
+  assert.deepEqual(readProof(SESSION, statusOf(SESSION), listing([agyRow]), repoList()), { ...PROOF, agent: 'Antigravity' })
+  const unknownTypeRow = { path: WORKTREE, repoId: 'repo-1', hostId: null, agents: [{ paneKey: pane(SESSION), agentType: 'mystery' }] }
+  assert.deepEqual(readProof(SESSION, statusOf(SESSION), listing([unknownTypeRow]), repoList()), PROOF)
+})
+
+test('when the environment does not name the agent (a UUID ACP session), the proven agentType fills agent_name', () => {
+  const plain = call('send_message', { body: 'Hello from Antigravity' })
+  enrich(plain, context({ name: null, proof: { ...PROOF, agent: 'Antigravity' } }))
+  assert.equal(plain.params.arguments.agent_name, 'Antigravity')
+
+  const botCall = call('send_message', { body: 'Bot update' })
+  enrich(botCall, context({ name: null, proof: { ...PROOF, bot: 'Concierge', agent: 'Antigravity' } }))
+  assert.equal(botCall.params.arguments.agent_name, 'Concierge (Antigravity bot)')
 })
 
 test('the first answer’s wait tries a failed proof again soon: Orca proves a just-started agent a moment later', async () => {
