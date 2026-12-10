@@ -47,6 +47,16 @@ CONTRACTS["rename-thread"] = {
   PROJECT_ONLY_TOOLS: ["search"],
   AUTHOR_TOOLS: CONTRACTS["resolve-session"].AUTHOR_TOOLS,
 };
+// `add-rule` (after 0.29.28): the shim also fills add_rule's agent_session (the rule is saved for the session whose
+// reply asked for it), with no project and no author, as it does rename_thread's. Its schema declares agent_host and
+// agent_session, so the plugin's launcher, reading the fields from tools/list, fills them with the Orca chat's own
+// (bin/inbox-mcp.mjs), as it does rename_thread's.
+CONTRACTS["add-rule"] = {
+  FILLED_TOOLS: [...CONTRACTS["rename-thread"].FILLED_TOOLS, "add_rule"],
+  NO_PROJECT_TOOLS: [...CONTRACTS["rename-thread"].NO_PROJECT_TOOLS, "add_rule"],
+  PROJECT_ONLY_TOOLS: ["search"],
+  AUTHOR_TOOLS: CONTRACTS["rename-thread"].AUTHOR_TOOLS,
+};
 const SET_NAMES = Object.keys(CONTRACTS["0.29"]);
 const identityFields = ["agent_host", "agent_session", "agent_name", "project_path"];
 const author = ["agent_host", "agent_session", "agent_name"];
@@ -86,16 +96,23 @@ for (const name of SET_NAMES) {
 }
 const contract = Object.keys(CONTRACTS).find((key) => SET_NAMES.every((name) => same(actualSets[name], [...CONTRACTS[key][name]].sort())));
 requireContract(contract !== undefined, "the shim's tool sets changed (" + SET_NAMES.map((name) => name + " " + JSON.stringify(actualSets[name])).join(", ") + "); packaged native identity coverage must be reviewed");
-const resolveSession = contract === "resolve-session" || contract === "rename-thread";
+const resolveSession = contract === "resolve-session" || contract === "rename-thread" || contract === "add-rule";
+const renameThread = contract === "rename-thread" || contract === "add-rule";
 if (resolveSession) {
   allowed.resolve_message = ["agent_session"];
   inputs.resolve_message = {message_id: "msg_contract", moved_to: "msg_contract_target"};
 }
-if (contract === "rename-thread") {
+if (renameThread) {
   // Its schema declares agent_host too, but the shim fills the session only (rename_thread is not an AUTHOR tool).
   allowed.rename_thread = ["agent_host", "agent_session"];
   inputs.rename_thread = {thread_id: "msg_contract", name: "Inert fixture"};
 }
+if (contract === "add-rule") {
+  // The same shape as rename_thread: agent_host and agent_session declared, the session alone filled.
+  allowed.add_rule = ["agent_host", "agent_session"];
+  inputs.add_rule = {rule: "Inert fixture rule.", reply_to: "msg_contract"};
+}
+const sessionOnly = new Set(["rename_thread", "add_rule"]);
 
 const home = mkdtempSync(join(tmpdir(), "orca-mcp-contract-"));
 Object.assign(process.env, {
@@ -122,9 +139,21 @@ try {
   const call = (tool: string, args: unknown, meta: Record<string, unknown> = {}) => ({
     jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: tool, arguments: args, _meta: meta},
   });
+  // After 0.29.28 some tools' schemas are `z.preprocess(mend, object)` (inbox-mcp-mend.ts: `id` for `thread_id`, one
+  // `supersedes` string for a list), which lists as the object it wraps. Only that exact shape is looked through; the
+  // parse checks below still run the whole schema, mend included, so a mend that touched identity would fail them.
+  const shapeOf = (schema: any) => {
+    if (schema?.shape && typeof schema.shape === "object") return schema.shape;
+    const def = schema?._zod?.def ?? schema?.def;
+    if (def?.type === "pipe" && (def.in?._zod?.def ?? def.in?.def)?.type === "transform") {
+      const out = def.out;
+      if ((out?._zod?.def ?? out?.def)?.type === "object" && out.shape && typeof out.shape === "object") return out.shape;
+    }
+    return undefined;
+  };
   for (const [tool, input] of Object.entries(inputs)) {
     const schema = schemaFor(tool);
-    const shape = schema.shape;
+    const shape = shapeOf(schema);
     requireContract(shape && typeof shape === "object", tool + " object shape unavailable; review identity fields");
     const declared = Object.keys(shape).filter(key => key === "project_path" || key.startsWith("agent_")).sort();
     requireContract(same(declared, [...allowed[tool]].sort()), tool + " identity field schema changed"); checks++;
@@ -146,7 +175,7 @@ try {
       tool + " shim changes explicit native identity or adds unknown fields"); checks++;
     const defaults = fillInboxToolArguments(call(tool, input), native.project_path, "ses_wrong",
       {host: "orca", session: native.agent_session, name: native.agent_name}, null);
-    const shimFills = tool === "rename_thread" ? {agent_session: native.agent_session} : fields;
+    const shimFills = sessionOnly.has(tool) ? {agent_session: native.agent_session} : fields;
     requireContract(same(defaults.params.arguments, {...input, ...shimFills}), tool + " default filling contract changed"); checks++;
   }
   // resolve_message: a plain archive goes untouched (an older Inbox's strict schema), with or without a session at hand.
