@@ -105,7 +105,7 @@ workspace nested under a bot, and every other chat, keeps its agent's mark.
 
 | The bot's picture in Orca | In the Inbox |
 | --- | --- |
-| A mascot | The same mascot, read from the installed Orca's own files, on its default sky blue |
+| A mascot | The same mascot, read from the installed Orca's own files, on the selected tile colour, with sky blue as the default |
 | A picture you uploaded | That picture, made 128 px square |
 | An emoji (bots from before mascots) | The emoji |
 | None | The bot's initial on a grey tile, as Orca shows a bot without a picture |
@@ -135,8 +135,7 @@ kept only in this computer's Inbox. Orca, mascots included, is MIT-licensed.
 
 Limits of bot pictures:
 
-- A mascot's tile colour is kept only in Orca's own store, which the plugin does not read, so a
-  mascot you put on another colour shows on its default sky blue.
+- Orca draws mascot outfits as a separate layer. The Inbox shows the mascot with its selected tile colour.
 - The chat shows its agent's mark instead when the picture cannot be read or shown: the app's
   files moved in an Orca update, a mascot or `bot.json` is not in the shape the plugin checks for,
   an uploaded picture is a PNG it does not read (only 8-bit, not interlaced) and larger than the

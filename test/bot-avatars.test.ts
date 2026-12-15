@@ -58,6 +58,20 @@ test('a mascot is read from the installed app, with Orca’s own default colour,
   assert.notEqual(ferry.picture.digest, tug.picture.digest)
 })
 
+test('changing only the mascot colour refreshes the picture and dark tiles get a light rim', async () => {
+  const t = await setup()
+  const bot = await t.bot('ferry', { name: 'Ferry', avatar: 'mascot:Q7' })
+  const original = await t.avatars.picture(bot)
+  await t.bot('ferry', { name: 'Ferry', avatar: 'mascot:Q7', avatarColor: '#1f2126' })
+  const dark = await t.avatars.picture(bot)
+  assert.ok(original.ok && dark.ok)
+  assert.notEqual(dark.picture.digest, original.picture.digest)
+  assert.match(text(dark.picture.url), /fill="#1f2126"/)
+  assert.match(text(dark.picture.url), /<g id="rim" opacity="1">/)
+  await t.bot('ferry', { name: 'Ferry', avatar: 'mascot:Q7', avatarColor: null })
+  assert.deepEqual(await t.avatars.picture(bot), original)
+})
+
 test('a picture changed in Orca is read again; a removed, renamed or other bot’s home gives none', async () => {
   const t = await setup()
   const ferry = await t.bot('ferry', { name: 'Ferry', avatar: 'mascot:Q7' })
