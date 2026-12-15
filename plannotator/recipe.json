@@ -141,7 +141,7 @@
     {
       "file": "tests/orca-mcp-contract.ts",
       "target": "tests/orca-mcp-contract.ts",
-      "sha256": "a6a64025b1a86a0c8d89b091f46fd0fcca5b04393b4a6721254229d2bd7e38e0",
+      "sha256": "201f57f0bc5a2c233a4483f9c4738e3f8080a8ac821e794423a7e717a6b2f7a8",
       "run": [
         "{bun}",
         "tests/orca-mcp-contract.ts"
