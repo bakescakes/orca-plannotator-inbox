@@ -57,6 +57,19 @@ CONTRACTS["add-rule"] = {
   PROJECT_ONLY_TOOLS: ["search"],
   AUTHOR_TOOLS: CONTRACTS["rename-thread"].AUTHOR_TOOLS,
 };
+// `space-tools` (0.29.32): the shim also fills who is calling (session, host and name) on the local spaces' tools, with
+// no project, as it does steps'. It spreads their names from INBOX_SPACE_TOOLS; the names reviewed are these, so a new
+// one stops here. The server lists them only while Plannotator's experimental switch `spaces` is on. Their schemas
+// declare all three author fields, so the plugin's launcher, reading the fields from tools/list, makes the Orca chat
+// their author as it does on steps (bin/inbox-mcp.mjs).
+const SPACE_TOOLS = ["create_space", "send_version", "read_space", "update_state", "ask_question", "post_message",
+  "add_decision", "put_reference", "remove_reference", "reply_to_comment", "finish_space"];
+CONTRACTS["space-tools"] = {
+  FILLED_TOOLS: [...CONTRACTS["add-rule"].FILLED_TOOLS, ...SPACE_TOOLS],
+  NO_PROJECT_TOOLS: [...CONTRACTS["add-rule"].NO_PROJECT_TOOLS, ...SPACE_TOOLS],
+  PROJECT_ONLY_TOOLS: ["search"],
+  AUTHOR_TOOLS: [...CONTRACTS["add-rule"].AUTHOR_TOOLS, ...SPACE_TOOLS],
+};
 const SET_NAMES = Object.keys(CONTRACTS["0.29"]);
 const identityFields = ["agent_host", "agent_session", "agent_name", "project_path"];
 const author = ["agent_host", "agent_session", "agent_name"];
@@ -79,6 +92,18 @@ const upstream = process.cwd();
 const shimPath = join(upstream, "apps/hook/server/inbox-mcp-shim.ts");
 requireContract(statSync(shimPath).size <= 512 * 1024, "shim source exceeds bounded inspection; review its identity contract");
 const source = readFileSync(shimPath, "utf8");
+// The one spread a set may hold, last: INBOX_SPACE_TOOLS, from the one module the shim takes it from. Its names are read
+// as narrowly as the sets are, and only when a set spreads it.
+const SPREAD = /,\s*\.\.\.INBOX_SPACE_TOOLS\s*,?\s*\]$/;
+function spreadNames(): string {
+  const imported = source.match(/^import \{ INBOX_SPACE_TOOLS \} from "@plannotator\/shared\/inbox\/spaces\/tools";$/gm) ?? [];
+  requireContract(imported.length === 1, "INBOX_SPACE_TOOLS is not imported as reviewed; review shim source before admission");
+  const path = join(upstream, "packages/shared/inbox/spaces/tools.ts");
+  requireContract(statSync(path).size <= 64 * 1024, "space tool names exceed bounded inspection; review before admission");
+  const found = [...readFileSync(path, "utf8").matchAll(/^export const INBOX_SPACE_TOOLS\s*=\s*\[([^\]]*)\]\s*as const\s*;/gm)];
+  requireContract(found.length === 1, "INBOX_SPACE_TOOLS declaration changed; review before admission");
+  return found[0][1].trim().replace(/,$/, "");
+}
 const actualSets: Record<string, string[]> = {};
 for (const name of SET_NAMES) {
   // Deliberately narrow extraction: changed representation is a review gate,
@@ -88,7 +113,8 @@ for (const name of SET_NAMES) {
   const matches = [...source.matchAll(pattern)];
   requireContract(matches.length === 1, name + " declaration changed; review shim source before admission");
   let actual: unknown;
-  try { actual = JSON.parse(matches[0][1]); }
+  const literal = SPREAD.test(matches[0][1]) ? matches[0][1].replace(SPREAD, () => ", " + spreadNames() + "]") : matches[0][1];
+  try { actual = JSON.parse(literal); }
   catch { throw new Error(PREFIX + name + " is no longer a literal JSON string list; review before admission"); }
   requireContract(Array.isArray(actual) && actual.every(item => typeof item === "string") && new Set(actual).size === actual.length,
     name + " is not an unambiguous literal tool set");
@@ -96,21 +122,36 @@ for (const name of SET_NAMES) {
 }
 const contract = Object.keys(CONTRACTS).find((key) => SET_NAMES.every((name) => same(actualSets[name], [...CONTRACTS[key][name]].sort())));
 requireContract(contract !== undefined, "the shim's tool sets changed (" + SET_NAMES.map((name) => name + " " + JSON.stringify(actualSets[name])).join(", ") + "); packaged native identity coverage must be reviewed");
-const resolveSession = contract === "resolve-session" || contract === "rename-thread" || contract === "add-rule";
-const renameThread = contract === "rename-thread" || contract === "add-rule";
+// Each contract after the first adds to the one before it.
+const reached = (key: string) => Object.keys(CONTRACTS).indexOf(contract) >= Object.keys(CONTRACTS).indexOf(key);
+const resolveSession = reached("resolve-session");
 if (resolveSession) {
   allowed.resolve_message = ["agent_session"];
   inputs.resolve_message = {message_id: "msg_contract", moved_to: "msg_contract_target"};
 }
-if (renameThread) {
+if (reached("rename-thread")) {
   // Its schema declares agent_host too, but the shim fills the session only (rename_thread is not an AUTHOR tool).
   allowed.rename_thread = ["agent_host", "agent_session"];
   inputs.rename_thread = {thread_id: "msg_contract", name: "Inert fixture"};
 }
-if (contract === "add-rule") {
+if (reached("add-rule")) {
   // The same shape as rename_thread: agent_host and agent_session declared, the session alone filled.
   allowed.add_rule = ["agent_host", "agent_session"];
   inputs.add_rule = {rule: "Inert fixture rule.", reply_to: "msg_contract"};
+}
+const spaceTools = reached("space-tools");
+if (spaceTools) {
+  const spaceId = "spc_contract";
+  Object.assign(inputs, {
+    create_space: {title: "Inert fixture", summary: "Inert fixture.", idempotencyKey: "contract-space"},
+    send_version: {spaceId, title: "Inert fixture", summary: "Inert fixture.", phases: [{name: "Inert", steps: [{id: "inert", title: "Inert step"}]}]},
+    read_space: {spaceId}, update_state: {spaceId, summary: "Inert fixture."}, ask_question: {spaceId, prompt: "Inert fixture?"},
+    post_message: {spaceId, text: "Inert fixture."}, add_decision: {spaceId, id: "inert", title: "Inert fixture", chosen: "Inert"},
+    put_reference: {spaceId, url: "https://example.com/inert", kind: "issue", provider: "other", key: "INERT-1"},
+    remove_reference: {spaceId, url: "https://example.com/inert"}, reply_to_comment: {spaceId, commentId: "inert", text: "Inert fixture."},
+    finish_space: {spaceId},
+  });
+  for (const tool of SPACE_TOOLS) allowed[tool] = author;
 }
 const sessionOnly = new Set(["rename_thread", "add_rule"]);
 
@@ -130,7 +171,8 @@ try {
   const {createInboxMcpServer} = await import(pathToFileURL(join(upstream, "packages/server/inbox-mcp.ts")).href);
   const {fillInboxToolArguments} = await import(pathToFileURL(shimPath).href);
   const store = new Proxy({}, {get() { throw new Error(PREFIX + "unexpected store access during schema registration"); }});
-  const server = createInboxMcpServer({store, baseUrl: "http://127.0.0.1:1", boardOn: () => true, stepsOn: () => true, scheduledOn: () => true});
+  const server = createInboxMcpServer({store, baseUrl: "http://127.0.0.1:1", boardOn: () => true, stepsOn: () => true, scheduledOn: () => true,
+    ...(spaceTools ? {spacesOn: () => true, spaces: store} : {})});
   const schemaFor = (tool: string) => {
     const schema = server._registeredTools?.[tool]?.inputSchema;
     requireContract(typeof schema?.safeParse === "function", tool + " schema unavailable; review MCP registration");
