@@ -17,9 +17,8 @@
 //   null or ''    no picture: Orca shows the bot's initial on a tile, and so does this
 //   anything else an emoji (from before mascots): drawn as Orca draws a repository's emoji
 //
-// A mascot's tile colour is kept only in Orca's own store, which this does not read, so a mascot
-// shows on its own sky blue. Whatever cannot be read or shown gives no picture, and the chat keeps
-// its agent's ordinary mark.
+// Mascots use the tile colour Orca writes to bot.json. Whatever cannot be read or shown gives no
+// picture, and the chat keeps its agent's ordinary mark.
 import { createHash } from 'node:crypto'
 import { constants, realpathSync } from 'node:fs'
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises'
@@ -92,12 +91,21 @@ export function initialTile(name: string): Picture {
 }
 
 /**
- * A mascot's SVG as the Inbox can take it: the two values Orca fills in from the bot's colour get
- * the mascot's own defaults (Orca's `recolorMascotSvg` does the same with the colour), and each
- * `style` becomes attributes. Null when what is left is not a safe picture.
+ * A mascot's SVG as the Inbox can take it. Apply Orca's tile colour and light rim, then flatten
+ * the remaining defaults and inline styles before validating the result.
  */
-export function mascotSvg(text: string): Uint8Array | null {
-  const filled = text.replace(/var\(\s*--avatar-[a-z-]+\s*,\s*([^()]*?)\s*\)/g, '$1')
+export function mascotSvg(text: string, color: string | null = null): Uint8Array | null {
+  // Match Orca's WCAG luminance threshold for showing a light rim on dark tile colours.
+  const channels = color?.slice(1).match(/../g)?.map((hex) => {
+    const value = Number.parseInt(hex, 16) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  const dark = channels && channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722 < 0.18
+  const filled = text.replace(/var\(\s*(--avatar-[a-z-]+)\s*,\s*([^()]*?)\s*\)/g, (_match, variable: string, fallback: string) => {
+    if (variable === '--avatar-bg' && color) return color
+    if (variable === '--avatar-rim' && dark) return '1'
+    return fallback
+  })
   if (filled.includes('var(')) return null
   const flat = filled.replace(/\sstyle\s*=\s*"([^"]*)"/g, (whole, declarations: string) => {
     const attributes: string[] = []
@@ -257,7 +265,8 @@ export class BotAvatars {
       const id = avatar.slice('mascot:'.length)
       // Orca shows its initial for a mascot it does not have (one from a newer Orca).
       if (!MASCOT_ID.test(id)) return { ok: true, picture: initialTile(saved.name) }
-      const mascot = await this.mascot(id)
+      const color = typeof saved.avatarColor === 'string' && /^#[0-9a-f]{6}$/.test(saved.avatarColor) ? saved.avatarColor : null
+      const mascot = await this.mascot(id, color)
       return mascot === 'unknown' ? { ok: true, picture: initialTile(saved.name) } : mascot
     }
     if (avatar.startsWith('upload:')) {
@@ -269,7 +278,7 @@ export class BotAvatars {
   }
 
   /** The installed Orca's mascot, 'unknown' when this Orca ships mascots but not that one. */
-  private async mascot(id: string): Promise<PictureResult | 'unknown'> {
+  private async mascot(id: string, color: string | null): Promise<PictureResult | 'unknown'> {
     for (const folder of this.deps.assetFolders()) {
       let names: string[]
       try {
@@ -282,14 +291,15 @@ export class BotAvatars {
       const mine = mascots.filter((name) => MASCOT_FILE.exec(name)![1] === id)
       if (mine.length === 0) return 'unknown'
       if (mine.length > 1) return { ok: false, reason: 'mascot-ambiguous' }
-      // The file's name carries a hash of its contents: one read per file.
+      // The filename identifies the source SVG, while the selected colour identifies its rendering.
       const path = join(folder, mine[0]!)
-      const cached = this.cache.get(`mascot:${path}`)
-      if (cached) return this.remember(`mascot:${path}`, cached)
+      const key = `mascot:${path}:${color ?? ''}`
+      const cached = this.cache.get(key)
+      if (cached) return this.remember(key, cached)
       const file = await readPlainFile(path, MAX_MASCOT_FILE)
       if (!file.ok || !('bytes' in file)) return { ok: false, reason: 'mascot-unreadable' }
-      const svg = mascotSvg(Buffer.from(file.bytes).toString('utf8'))
-      return this.remember(`mascot:${path}`, svg ? { ok: true, picture: asPicture(svg, 'image/svg+xml') } : { ok: false, reason: 'mascot-unsafe' })
+      const svg = mascotSvg(Buffer.from(file.bytes).toString('utf8'), color)
+      return this.remember(key, svg ? { ok: true, picture: asPicture(svg, 'image/svg+xml') } : { ok: false, reason: 'mascot-unsafe' })
     }
     return { ok: false, reason: 'no-mascots' }
   }
