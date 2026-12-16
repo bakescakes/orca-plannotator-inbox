@@ -79,7 +79,7 @@
     {
       "name": "mark-faces",
       "file": "edits/mark-faces.json",
-      "sha256": "710a654e3615cc03a069b2d0af102591a423a775896c8c80351ce5bbf2659870",
+      "sha256": "acba31b028b0f6e1baa5d1317cd6a588c138fd60b56c841afbf528e321e0f8b7",
       "required": false,
       "features": [
         "mark-faces"
@@ -101,6 +101,12 @@
     }
   ],
   "modules": [
+    {
+      "file": "modules/packages/inbox/components/OrcaRowAvatar.tsx",
+      "target": "packages/inbox/components/OrcaRowAvatar.tsx",
+      "sha256": "2adcd0f52d3e69fbcf48c966a56d57441fef82ccfa28c43434fc644a0a33d40d",
+      "group": "mark-faces"
+    },
     {
       "file": "modules/packages/inbox/components/OrcaConnection.tsx",
       "target": "packages/inbox/components/OrcaConnection.tsx",
@@ -178,7 +184,7 @@
     {
       "file": "tests/orca-marks-proof.ts",
       "target": "tests/orca-marks-proof.ts",
-      "sha256": "b4362a67454e24180fa82f78bd5ce9944c8fcc7e660e2c366d512ba24445117b",
+      "sha256": "838ce2794036488d8f840ad910f093bf603874f70899eb02142f6615498b5e24",
       "group": "mark-faces",
       "run": [
         "{bun}",
