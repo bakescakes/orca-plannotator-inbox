@@ -120,7 +120,7 @@ for (const size of [24, 30]) {
   check(image?.getAttribute("src") === "/api/inbox/agent-icons/" + hash + "?still=1", "the leading tile shows the Orca image");
   act(() => image!.dispatchEvent(new window.Event("error")));
   check(box.querySelector(".ib-lm-av")?.textContent === "CL", "a missing Orca picture falls back to the project letters");
-  check(!avatar(row, true).querySelector(".ib-lm-av img"), "hidden agent icons keep the letter mark");
+  check(avatar(row, true).querySelector(".ib-lm-av img")?.getAttribute("src") === image?.getAttribute("src"), "hiding small agent icons keeps the leading bot picture");
   check(!avatar({ ...row, author: { ...row.author, host: "claude-code" } }).querySelector(".ib-lm-av img"), "non-Orca rows keep their letter mark");
 }
 

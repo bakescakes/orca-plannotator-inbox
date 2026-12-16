@@ -99,8 +99,8 @@ never sent one.
 
 With Plannotator 0.29.4 or later, or the Orca build, a bot's chat shows the bot's picture from Orca in place of its agent's mark,
 wherever the Inbox draws that chat's agent icon: the sidebar's Agents list, the author of its
-messages, its threads' rows. When Letter marks uses Avatar style and Agent icons are on, the Orca build
-also uses the picture in the large leading tile. Two bots that run the same agent look as different as they do in
+messages, its threads' rows. When Letter marks uses Avatar style, the Orca build also uses the picture in the large leading tile.
+The Agent icons setting controls the smaller icons beside the name. Two bots that run the same agent look as different as they do in
 Orca. Only a chat in the bot's own home gets it (see [Orca bots](#orca-bots)); a chat in a
 workspace nested under a bot, and every other chat, keeps its agent's mark.
 
