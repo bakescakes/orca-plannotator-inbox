@@ -21,7 +21,7 @@ const fromDir = (dir: string, name: string) => import(pathToFileURL(Bun.resolveS
 const file = (path: string) => import(pathToFileURL(join(cwd, path)).href);
 
 const { GlobalRegistrator } = await fromDir("packages/ui", "@happy-dom/global-registrator");
-GlobalRegistrator.register();
+GlobalRegistrator.register({ url: "http://localhost:4000/" });
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 const query = (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} });
 (window as unknown as { matchMedia: unknown }).matchMedia = query;
@@ -103,6 +103,26 @@ const codexSide = sideOf("codex", false);
 setInboxAgents([{ agents: [agent("ses_o", "orca", "orchard")], total: 1, ended_today: 0 }]);
 check(faces.hearAgentFacesEvent({ faces: { ses_o: { face: "mark:codex", sessions: [] } }, rev: 2 }), "the faces event is heard again");
 for (const fromProject of [false, true]) check(sideOf("orca", fromProject) === codexSide, `AgentMark: mark:codex draws codex's own sidebar mark (project setting ${fromProject})`);
+
+// The phone row's large Avatar-style tile uses the saved Orca picture, as does the wide row.
+const { RowAvatar } = await file("packages/inbox/components/rowMarks.tsx");
+const hash = "a".repeat(64);
+check(faces.hearAgentFacesEvent({ faces: { ses_o: { face: "own:" + hash, sessions: [] } }, rev: 3 }), "the Orca picture is heard");
+const row = { thread_id: "msg_bot", subject: "A bot's thread", project_id: "prj_bot", project: { name: "Concierge - Personal" }, author: { kind: "agent", host: "orca", session: "ses_o" } };
+for (const size of [24, 30]) {
+  const avatar = (entry: typeof row, hideAgents = false) => draw(createElement(
+    marks.RowMarksScope,
+    { look: { ...LIST_LOOK_DEFAULT, marksProjects: true, marksThreads: false, hideAgents } },
+    createElement(RowAvatar, { row: entry, size }),
+  ));
+  const box = avatar(row);
+  const image = box.querySelector(".ib-lm-av img");
+  check(image?.getAttribute("src") === "/api/inbox/agent-icons/" + hash + "?still=1", "the leading tile shows the Orca image");
+  act(() => image!.dispatchEvent(new window.Event("error")));
+  check(box.querySelector(".ib-lm-av")?.textContent === "CL", "a missing Orca picture falls back to the project letters");
+  check(!avatar(row, true).querySelector(".ib-lm-av img"), "hidden agent icons keep the letter mark");
+  check(!avatar({ ...row, author: { ...row.author, host: "claude-code" } }).querySelector(".ib-lm-av img"), "non-Orca rows keep their letter mark");
+}
 
 act(() => root?.unmount());
 console.log(JSON.stringify({ ok: true, checks }));
