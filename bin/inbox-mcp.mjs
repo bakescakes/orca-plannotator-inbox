@@ -8,8 +8,9 @@
 //
 // The chat's identity is not taken on trust from the environment: Orca's own CLI, run with the
 // chat's environment, must say that this exact session is live (`orca status --json`), and Orca's
-// workspace list says which repository and worktree the chat works in. Until that proof is in
-// hand, or when it cannot be had, this is plain Plannotator: nothing is rewritten.
+// workspace list says which repository and worktree the chat works in. When `orca status` leaves
+// the caller out (Orca 1.4.312), the same question goes to that Orca through its own client. Until
+// that proof is in hand, or when it cannot be had, this is plain Plannotator: nothing is rewritten.
 //
 // Which identity fields a tool takes is read from the server's own `tools/list` answer, so a
 // Plannotator update that adds, renames or removes tools needs no change here.
@@ -46,8 +47,9 @@ import {
   writeFileSync,
   writeSync
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WAKES_META = 'ai.plannotator/inbox-wakes'
@@ -93,6 +95,11 @@ const PROOF_SOON_MS = 1_000
  */
 const INIT_WAIT_MS = PROOF_TIMEOUT_MS
 const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
+/** How long Orca may take to name the caller, as its own CLI allows. */
+const CALLER_TIMEOUT_MS = 10_000
+const CALLER_FLAG = '--orca-caller'
+/** Where Orca has kept its runtime client under `app.asar.unpacked/out`; the first that exists wins. */
+const ORCA_CLIENTS = [['cli', 'runtime', 'client.js'], ['cli', 'runtime-client.js']]
 
 const LINK_MARKER = '<!-- plannotator-orca-session-link:v1 -->'
 const LINK_PRESENT = /\[Open in Orca\]\(http:\/\/127\.0\.0\.1:[0-9]+\/open\//
@@ -462,6 +469,60 @@ export function botAuthor(bot, given, agent) {
   return inner ? `${bot} (${inner} bot)` : `${bot} (bot)`
 }
 
+/**
+ * The app code (`app.asar.unpacked/out`) of the Orca a CLI launcher belongs to, or else of the Orca whose
+ * program runs this file (`launcherScript`): on Linux a chat's CLI is a shim in the Orca profile, outside
+ * the app. Null when neither has Orca's runtime client where Orca keeps it.
+ */
+export function orcaAppCode(binary, execPath = process.execPath) {
+  const folders = []
+  const bin = dirname(real(binary))
+  if (basename(bin).toLowerCase() === 'bin' && basename(dirname(bin)).toLowerCase() === 'resources') folders.push(dirname(bin))
+  // Only folders of the app itself: code is loaded from here, and a parent such as /tmp (an AppImage's) is anyone's.
+  const program = dirname(real(execPath))
+  if (process.platform !== 'darwin') folders.push(join(program, 'resources'))
+  else {
+    // Orca.app/Contents/MacOS, or a helper app's own inside Orca.app/Contents/Frameworks.
+    for (let folder = program; dirname(folder) !== folder; folder = dirname(folder)) {
+      if (basename(folder) === 'Contents' && dirname(folder).endsWith('.app')) folders.push(join(folder, 'Resources'))
+    }
+  }
+  for (const folder of folders) {
+    const out = join(folder, 'app.asar.unpacked', 'out')
+    if (ORCA_CLIENTS.some((parts) => existsSync(join(out, ...parts)))) return out
+  }
+  return null
+}
+
+/**
+ * Asks the running Orca who this caller is, as `orca status` does, or null. Orca 1.4.312's `orca
+ * status` clears ORCA_AGENT_SESSION_ID while it loads, before it reads it, and so leaves the caller
+ * out of its answer. This file runs itself again for it (`answerCaller`), in Node mode.
+ */
+async function askCaller(binary, env, run) {
+  const out = orcaAppCode(binary)
+  if (!out) return null
+  const childEnv = { ...env, ELECTRON_RUN_AS_NODE: '1' }
+  delete childEnv.NODE_OPTIONS
+  const result = answered(await run(process.execPath, [fileURLToPath(import.meta.url), CALLER_FLAG, out], childEnv))
+  return isRecord(result?.caller) ? result.caller : null
+}
+
+/** `inbox-mcp.mjs --orca-caller <app code>`: one read-only request to this user's local Orca. */
+async function answerCaller(out) {
+  let answer = null
+  try {
+    const client = ORCA_CLIENTS.map((parts) => join(out, ...parts)).find((file) => existsSync(file))
+    const { RuntimeClient } = createRequire(import.meta.url)(client)
+    // No pairing code and no remote environment: the local Orca only.
+    const orca = new RuntimeClient(undefined, PROOF_TIMEOUT_MS, null, null)
+    if (orca.isRemote === false) answer = await orca.call('orchestration.callerShow', undefined, { timeoutMs: CALLER_TIMEOUT_MS })
+  } catch {
+    // Orca refused, is gone, or changed its client: the caller stays unproven.
+  }
+  process.stdout.write(JSON.stringify(answer), () => process.exit(answer ? 0 : 1))
+}
+
 /** Asks Orca, with the chat's own environment, who this caller is and where it works. */
 export async function proveCaller(session, binary, env, run = runCli) {
   if (!binary) return null
@@ -470,6 +531,12 @@ export async function proveCaller(session, binary, env, run = runCli) {
     run(binary, ['worktree', 'ps', '--limit', '1000', '--environment', 'local', '--json'], env),
     run(binary, ['repo', 'list', '--environment', 'local', '--json'], env)
   ])
+  // Only when the answer names no caller at all: one that says "not live" or names another chat stands.
+  const state = answered(status)
+  if (isRecord(state?.runtime) && state.runtime.reachable === true && state.caller === undefined) {
+    const caller = await askCaller(binary, env, run)
+    if (caller) state.caller = caller
+  }
   return readProof(session, status, worktrees, repos)
 }
 
@@ -1139,4 +1206,7 @@ export function main(env = process.env) {
 // A URL's path is not a file path on Windows (`/C:/…`), and Windows paths compare without case.
 const invoked = process.argv[1] ? real(process.argv[1]) : ''
 const self = real(fileURLToPath(import.meta.url))
-if (invoked && (process.platform === 'win32' ? invoked.toLowerCase() === self.toLowerCase() : invoked === self)) main()
+if (invoked && (process.platform === 'win32' ? invoked.toLowerCase() === self.toLowerCase() : invoked === self)) {
+  if (process.argv[2] === CALLER_FLAG && process.argv.length === 4) void answerCaller(process.argv[3])
+  else main()
+}

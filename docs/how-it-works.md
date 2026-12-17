@@ -41,6 +41,8 @@ A reply wakes an agent, so both directions are checked rather than trusted.
 
 The launcher does not take the chat's identity from its environment. Orca's own CLI must say that
 this exact chat is live, and Orca's workspace list says which repository and worktree it works in.
+Orca 1.4.312's `orca status` leaves the calling chat out, so then the launcher asks the running Orca
+the same question through the client that Orca ships.
 Until that is proven, the launcher is plain Plannotator and rewrites nothing. With it, the chat is
 filled in as the author and its own project as the project. A call that names another chat, or a
 project folder that is not the chat's, is refused with a message that starts `Not sent:` and says
