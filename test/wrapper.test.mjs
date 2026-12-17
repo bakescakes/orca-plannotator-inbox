@@ -703,6 +703,15 @@ test('Orca’s app code is found from its CLI, or from the Orca running the laun
   assert.equal(orcaAppCode(join(resources, 'bin', 'orca'), elsewhere), out)
   assert.equal(orcaAppCode(shim, program), out)
   assert.equal(orcaAppCode(shim, elsewhere), null)
+  // The same files in a folder above the program, or beside a `bin` that is not in `resources`, are not Orca's.
+  for (const name of ['resources', 'Resources']) {
+    const planted = join(root, name, 'app.asar.unpacked', 'out', 'cli', 'runtime')
+    mkdirSync(planted, { recursive: true })
+    writeFileSync(join(planted, 'client.js'), '')
+  }
+  mkdirSync(join(root, 'app.asar.unpacked', 'out', 'cli', 'runtime'), { recursive: true })
+  writeFileSync(join(root, 'app.asar.unpacked', 'out', 'cli', 'runtime', 'client.js'), '')
+  assert.equal(orcaAppCode(join(root, 'bin', 'orca'), elsewhere), null)
 })
 
 test('a real run refuses another session and another project, and the next call still works', async () => {

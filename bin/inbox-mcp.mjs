@@ -475,11 +475,17 @@ export function botAuthor(bot, given, agent) {
  * the app. Null when neither has Orca's runtime client where Orca keeps it.
  */
 export function orcaAppCode(binary, execPath = process.execPath) {
+  const folders = []
   const bin = dirname(real(binary))
-  const folders = basename(bin).toLowerCase() === 'bin' ? [dirname(bin)] : []
-  // <install>/orca-ide, <install>\Orca.exe, or on macOS a helper some folders down in Orca.app/Contents.
-  for (let folder = dirname(real(execPath)); dirname(folder) !== folder; folder = dirname(folder)) {
-    folders.push(join(folder, process.platform === 'darwin' ? 'Resources' : 'resources'))
+  if (basename(bin).toLowerCase() === 'bin' && basename(dirname(bin)).toLowerCase() === 'resources') folders.push(dirname(bin))
+  // Only folders of the app itself: code is loaded from here, and a parent such as /tmp (an AppImage's) is anyone's.
+  const program = dirname(real(execPath))
+  if (process.platform !== 'darwin') folders.push(join(program, 'resources'))
+  else {
+    // Orca.app/Contents/MacOS, or a helper app's own inside Orca.app/Contents/Frameworks.
+    for (let folder = program; dirname(folder) !== folder; folder = dirname(folder)) {
+      if (basename(folder) === 'Contents' && dirname(folder).endsWith('.app')) folders.push(join(folder, 'Resources'))
+    }
   }
   for (const folder of folders) {
     const out = join(folder, 'app.asar.unpacked', 'out')
