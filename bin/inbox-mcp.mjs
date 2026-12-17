@@ -470,15 +470,22 @@ export function botAuthor(bot, given, agent) {
 }
 
 /**
- * The app code (`app.asar.unpacked/out`) of the Orca a CLI launcher belongs to, or null for any other
- * layout: <app>/Contents/Resources/bin (macOS), <install>/resources/bin (Windows, Linux).
+ * The app code (`app.asar.unpacked/out`) of the Orca a CLI launcher belongs to, or else of the Orca whose
+ * program runs this file (`launcherScript`): on Linux a chat's CLI is a shim in the Orca profile, outside
+ * the app. Null when neither has Orca's runtime client where Orca keeps it.
  */
-export function orcaAppCode(binary) {
+export function orcaAppCode(binary, execPath = process.execPath) {
   const bin = dirname(real(binary))
-  const resources = dirname(bin)
-  if (basename(bin).toLowerCase() !== 'bin' || basename(resources).toLowerCase() !== 'resources') return null
-  const out = join(resources, 'app.asar.unpacked', 'out')
-  return ORCA_CLIENTS.some((parts) => existsSync(join(out, ...parts))) ? out : null
+  const folders = basename(bin).toLowerCase() === 'bin' ? [dirname(bin)] : []
+  // <install>/orca-ide, <install>\Orca.exe, or on macOS a helper some folders down in Orca.app/Contents.
+  for (let folder = dirname(real(execPath)); dirname(folder) !== folder; folder = dirname(folder)) {
+    folders.push(join(folder, process.platform === 'darwin' ? 'Resources' : 'resources'))
+  }
+  for (const folder of folders) {
+    const out = join(folder, 'app.asar.unpacked', 'out')
+    if (ORCA_CLIENTS.some((parts) => existsSync(join(out, ...parts)))) return out
+  }
+  return null
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   enrich,
   linkFooter,
   nativeSession,
+  orcaAppCode,
   outsideBlocks,
   readProof,
   receipts,
@@ -687,6 +688,21 @@ test('when `orca status` names no caller (Orca 1.4.312), the running Orca itself
   assert.deepEqual(await run({ ...self, orcaSessionId: `orca_session_id:${OTHER}` }, silent), plain, 'Orca names another chat')
   assert.deepEqual(await run(null, silent), plain, 'Orca names no one')
   assert.deepEqual(await run(self, statusOf(SESSION, false)), plain, 'an answer `orca status` did give stands')
+})
+
+test('Orca’s app code is found from its CLI, or from the Orca running the launcher when the CLI is a shim elsewhere', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'orca-plannotator-app-')))
+  const contents = join(root, 'Orca.app', 'Contents')
+  const resources = join(contents, process.platform === 'darwin' ? 'Resources' : 'resources')
+  const out = join(resources, 'app.asar.unpacked', 'out')
+  mkdirSync(join(out, 'cli', 'runtime'), { recursive: true })
+  writeFileSync(join(out, 'cli', 'runtime', 'client.js'), '')
+  const program = process.platform === 'darwin' ? join(contents, 'Frameworks', 'Orca Helper.app', 'Contents', 'MacOS', 'Orca Helper') : join(contents, 'orca-ide')
+  const elsewhere = join(root, 'elsewhere', 'node')
+  const shim = join(root, 'profile', 'linux-orca-cli-shim', 'orca')
+  assert.equal(orcaAppCode(join(resources, 'bin', 'orca'), elsewhere), out)
+  assert.equal(orcaAppCode(shim, program), out)
+  assert.equal(orcaAppCode(shim, elsewhere), null)
 })
 
 test('a real run refuses another session and another project, and the next call still works', async () => {
