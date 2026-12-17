@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
@@ -646,6 +646,47 @@ test('in a proven Orca chat, a real run fills the identity from the server’s o
     ['worktree', 'ps', '--limit', '1000', '--environment', 'local', '--json']
   ], 'Orca is asked once for the whole process')
   assert.ok(runs.every((run) => run.session === SESSION), 'with the chat’s own environment')
+})
+
+/** Puts the stand-in CLI where Orca ships it, beside a stand-in of the runtime client Orca keeps there. */
+function insideOrca(box, client) {
+  const resources = join(box.root, 'Orca.app', 'Contents', 'Resources')
+  const file = join(resources, 'app.asar.unpacked', 'out', 'cli', 'runtime', 'client.js')
+  mkdirSync(join(resources, 'bin'), { recursive: true })
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, client)
+  return executable(join(resources, 'bin'), 'orca', ORCA)
+}
+
+const clientAnswering = (caller) => `
+exports.RuntimeClient = class {
+  constructor(profile, timeout, pairing, environment) { this.isRemote = pairing !== null || environment !== null }
+  async call(method) {
+    if (method !== 'orchestration.callerShow' || process.env.ORCA_AGENT_SESSION_ID !== '${SESSION}') throw new Error('refused')
+    return { ok: true, result: { caller: ${JSON.stringify(caller)} } }
+  }
+}
+`
+
+test('when `orca status` names no caller (Orca 1.4.312), the running Orca itself is asked, and only its answer counts', async () => {
+  const lines = [INIT, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { ...call('send_message', { body: 'Hello' }), id: 2 }]
+  const run = async (caller, status) => {
+    const box = sandbox()
+    box.deliver()
+    const config = JSON.parse(readFileSync(box.env.ORCA_STANDIN_CONFIG, 'utf8'))
+    writeFileSync(box.env.ORCA_STANDIN_CONFIG, JSON.stringify({ ...config, status }))
+    const { answers } = await converse({ ...box.env, ORCA_CLI_COMMAND: insideOrca(box, clientAnswering(caller)) }, lines)
+    return { instructions: byId(answers, 0).result.instructions, host: byId(answers, 2).result.echo.arguments.agent_host }
+  }
+  const proven = { instructions: `stock instructions\n\n${ORCA_NOTE}`, host: 'orca' }
+  const plain = { instructions: 'stock instructions', host: undefined }
+  const silent = ok({ runtime: { reachable: true } })
+  const self = { orcaSessionId: `orca_session_id:${SESSION}`, live: true }
+  assert.deepEqual(await run(self, silent), proven)
+  assert.deepEqual(await run({ ...self, live: false }, silent), plain, 'Orca says it is not live')
+  assert.deepEqual(await run({ ...self, orcaSessionId: `orca_session_id:${OTHER}` }, silent), plain, 'Orca names another chat')
+  assert.deepEqual(await run(null, silent), plain, 'Orca names no one')
+  assert.deepEqual(await run(self, statusOf(SESSION, false)), plain, 'an answer `orca status` did give stands')
 })
 
 test('a real run refuses another session and another project, and the next call still works', async () => {
