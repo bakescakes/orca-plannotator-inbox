@@ -77,6 +77,16 @@
       "replace": [
         ["releaseCheckFailing,", "// Never read here (noUnusedLocals fails the Inbox type check): not imported."]
       ]
+    },
+    {
+      "id": "unused-read-file-sync",
+      "file": "packages/server/update-prepare.ts",
+      "anchor": "import { chmodSync, mkdtempSync, readdirSync, readFileSync,",
+      "has": ["from \"node:fs\""],
+      "replace": [
+        ["readFileSync, ", "/* readFileSync: never read here, noUnusedLocals fails the type check */ "]
+      ],
+      "upstream": "import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from \"node:fs\";"
     }
   ]
 }
