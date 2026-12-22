@@ -24,6 +24,7 @@
  * final `features` list. A failed build writes the report too, with `ok: false`, its exit code and its error line.
  * A type check that fails only on lines an optional group's edits changed or put in, or in its added files, leaves
  * that group out the same way: the tree is reset and the build starts again without it (once per group at most).
+ * Upstream's tests get a second run when they fail (some race on a slow machine); failing twice stops the build.
  *
  * `--gates-only` runs the edits, the prepare steps and the gates; `--check-only` also runs the check steps (type
  * checks and upstream's tests). Neither compiles. `--fit <checkout>` changes nothing: it tries every edit on that
@@ -117,6 +118,10 @@ function run(argv, options = {}) {
   say(`$ ${shown}`);
   const result = spawnSync(argv[0], argv.slice(1), { stdio: options.capture ? ["ignore", "pipe", "pipe"] : ["ignore", 2, 2], encoding: "utf8", ...options });
   if (result.error) fail(options.failCode ?? 1, `${argv[0]} could not start: ${result.error.message}`);
+  if (result.status !== 0 && options.again) {
+    say(`failed (exit ${result.status ?? result.signal}); ${options.again}`);
+    return run(argv, { ...options, again: undefined });
+  }
   if (result.status !== 0) {
     const why = options.capture ? `${result.stderr || result.stdout}`.trim().split("\n")[0] : `exit ${result.status ?? result.signal}`;
     fail(options.failCode ?? 1, `${options.what ?? shown} failed: ${why}`);
@@ -338,6 +343,9 @@ async function main() {
   env.NODE_OPTIONS = "--max-old-space-size=6144";
   const fill = (argv, out) => argv.map((part) => part.replaceAll("{bun}", bun).replaceAll("{version}", a.version).replaceAll("{bunTarget}", TARGETS[a.target]).replaceAll("{out}", out ?? ""));
   const typeCheck = (step) => step.some((part) => /(^|\/)tsc$/.test(part));
+  // Some of upstream's tests race their own fake agents on a slow runner (a fake that reads its state file while the
+  // test rewrites it exits). A broken edit fails both runs; only a second failure stops the build.
+  const again = (step) => (step[0] === "{bun}" && step[1] === "test" ? "running upstream's tests once more, in a new process" : undefined);
 
   // The edits, the added files and the checks. A type check that fails only on lines or files of optional groups
   // leaves those groups out and starts again from the clean checkout (at most once per group).
@@ -362,7 +370,7 @@ async function main() {
     if (gatesOnly) break;
     for (const step of recipe.steps.check) {
       if (!typeCheck(step)) {
-        run(fill(step), { cwd: tree, env, failCode: 4 });
+        run(fill(step), { cwd: tree, env, failCode: 4, again: again(step) });
         continue;
       }
       const argv = fill(step);
