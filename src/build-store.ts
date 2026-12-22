@@ -16,6 +16,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'no
 import { fileURLToPath } from 'node:url'
 import { findOnPath } from './connect'
 import { InboxClient } from './inbox'
+import { requireOrcaNode } from './orca-node'
 import type { Env } from './paths'
 import type { ActionResult } from './protocol'
 import { updaterLauncherName, updaterLauncherScript, upgradeCommand } from './shared'
@@ -417,7 +418,7 @@ export async function installUpdater(
   await copyFile(source, temporary)
   await rename(temporary, paths.updater)
   const launcher = join(dir, updaterLauncherName(platform))
-  const script = updaterLauncherScript(dir, options.node ?? process.execPath, platform)
+  const script = updaterLauncherScript(dir, options.node ?? requireOrcaNode(), platform)
   if ((await readFile(launcher, 'utf8').catch(() => null)) !== script) {
     const next = `${launcher}.${process.pid}.tmp`
     await writeFile(next, script, { mode: 0o755 })
@@ -614,7 +615,7 @@ export class BuildStore {
       new Promise((done) => {
         const childEnv: Env = { ...env, ELECTRON_RUN_AS_NODE: '1', ORCA_PLANNOTATOR_HOME: sharedDir }
         execFile(
-          process.execPath,
+          requireOrcaNode(),
           [storePaths(sharedDir).updater, ...args],
           { env: childEnv as NodeJS.ProcessEnv, timeout: UPDATER_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, cwd: sharedDir },
           (error, stdout) => {

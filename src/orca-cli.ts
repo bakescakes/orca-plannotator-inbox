@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { argvLimit } from './envelope'
+import { engineResources, inBunEngine, orcaNode, type OrcaNodeOptions } from './orca-node'
 import { byteLength, canonicalSession, isRecord } from './util'
 
 const MAX_OUTPUT = 32 * 1024 * 1024
@@ -219,19 +220,21 @@ export const defaultExec: Exec = (file, args, options) =>
 /**
  * The command that runs Orca's CLI, as argv. The worker is Orca's own binary in Node mode, and
  * the CLI entry sits beside the worker entry, so this needs no PATH and follows Orca wherever
- * it is installed; the bundled `bin/orca` and PATH are fallbacks.
+ * it is installed; the bundled `bin/orca` and PATH are fallbacks. In Orca's Bun engine the worker
+ * entry is inside the engine, so the CLI entry is taken from Orca's resources folder instead.
  */
-export function locateOrcaCli(setting: string | undefined, env: Record<string, string | undefined>): string[] | null {
+export function locateOrcaCli(setting: string | undefined, env: Record<string, string | undefined>, engine: OrcaNodeOptions = {}): string[] | null {
   const explicit = (setting ?? '').trim()
   if (explicit) return existsSync(explicit) ? [explicit] : null
+  const inEngine = engine.bun ?? inBunEngine()
+  const engineFolder = inEngine ? engineResources({ env, ...engine }) : null
   const entry = process.argv[1]
-  if (entry) {
-    const cli = resolve(dirname(entry), '..', 'cli', 'index.js')
-    if (existsSync(cli)) return [process.execPath, cli]
-  }
+  const cli = engineFolder ? join(engineFolder, 'app.asar.unpacked', 'out', 'cli', 'index.js') : entry && !inEngine ? resolve(dirname(entry), '..', 'cli', 'index.js') : null
+  const node = orcaNode({ env, ...engine })
+  if (cli && node && existsSync(cli)) return [node, cli]
   // Not `orca.cmd`: Windows cannot start it directly, and it refuses to carry message bodies.
   const names = process.platform === 'win32' ? ['orca.exe', 'orca'] : ['orca']
-  const resources = (process as { resourcesPath?: string }).resourcesPath
+  const resources = (process as { resourcesPath?: string }).resourcesPath ?? engineFolder
   const folders = [
     ...(resources ? [join(resources, 'bin')] : []),
     resolve(dirname(process.execPath), '..', 'Resources', 'bin'),

@@ -81,11 +81,17 @@ jobs:
   update:
     # The plugin inside a real Orca, across a real update: the previous Orca and Plannotator
     # releases run first, then the newest ones take over the same profile and Inbox data.
-    name: inside Orca, across an update
+    name: inside Orca, across an update (${{ matrix.engine }} engine)
     runs-on: macos-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Orca runs plugins in Electron or, on a share of installs, in its Bun engine.
+        engine: [electron, bun]
     env:
       GH_TOKEN: ${{ github.token }}
+      ORCA_INAPP_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v7
 
@@ -208,11 +214,17 @@ jobs:
     # The plugin inside a real Orca on Linux, across a real update, as on macOS. The newest Orca is
     # installed from its package; the previous one is unpacked beside it, with Chromium's sandbox
     # helper set up the way the package's own install script does it.
-    name: inside Orca on Linux, across an update
+    name: inside Orca on Linux, across an update (${{ matrix.engine }} engine)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Orca runs plugins in Electron or, on a share of installs, in its Bun engine.
+        engine: [electron, bun]
     env:
       GH_TOKEN: ${{ github.token }}
+      ORCA_INAPP_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v7
 
@@ -345,11 +357,17 @@ jobs:
   windows-inapp:
     # The plugin inside a real Orca on Windows: the newest Orca and Plannotator, without the update
     # half (the installer keeps one Orca). The test with the Orca build of Plannotator is not run here.
-    name: inside Orca on Windows
+    name: inside Orca on Windows (${{ matrix.engine }} engine)
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Orca runs plugins in Electron or, on a share of installs, in its Bun engine.
+        engine: [electron, bun]
     env:
       GH_TOKEN: ${{ github.token }}
+      ORCA_INAPP_ENGINE: ${{ matrix.engine }}
     defaults:
       run:
         shell: pwsh
