@@ -86,42 +86,6 @@
       ]
     },
     {
-      "id": "orca-row-avatar-list-settings",
-      "file": "packages/inbox/components/rowMarks.tsx",
-      "anchor": "return given ? drawRowAvatar(props, given.marks)",
-      "replace": [
-        [
-          "drawRowAvatar(props, given.marks)",
-          "drawRowAvatar(props, given.marks, given.hideAgents)"
-        ]
-      ]
-    },
-    {
-      "id": "orca-row-avatar-settings",
-      "file": "packages/inbox/components/rowMarks.tsx",
-      "anchor": "return drawRowAvatar(props, useRowMarks().marks);",
-      "replace": [
-        [
-          "return drawRowAvatar(props, useRowMarks().marks);",
-          "const { marks, hideAgents } = useRowMarks();"
-        ]
-      ],
-      "after": [
-        "return drawRowAvatar(props, marks, hideAgents);"
-      ]
-    },
-    {
-      "id": "orca-row-avatar-fallback",
-      "file": "packages/inbox/components/rowMarks.tsx",
-      "anchor": "function drawRowAvatar({ row, size }: AvatarProps, marks: MarksChoice) {",
-      "replace": [
-        [
-          "marks: MarksChoice)",
-          "marks: MarksChoice, hideAgents: boolean)"
-        ]
-      ]
-    },
-    {
       "id": "orca-row-avatar-picture",
       "file": "packages/inbox/components/rowMarks.tsx",
       "anchor": "{threads ? <LetterMark name={titleOf(row)}",
@@ -138,7 +102,7 @@
       "anchor": "if (marks.style !== 'avatar' || marks.what === 'off') return null;",
       "after": [
         "const agent = rowAgent(row);",
-        "const session = !hideAgents && agent.kind === 'agent' && agent.host === 'orca' ? agent.session : null;"
+        "const session = agent.kind === 'agent' && agent.host === 'orca' ? agent.session : null;"
       ]
     },
     {

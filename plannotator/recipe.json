@@ -79,7 +79,7 @@
     {
       "name": "mark-faces",
       "file": "edits/mark-faces.json",
-      "sha256": "acba31b028b0f6e1baa5d1317cd6a588c138fd60b56c841afbf528e321e0f8b7",
+      "sha256": "2458ea81796b314a92cc641263a9f6a0b361db2248dab7ecde1709c70184a125",
       "required": false,
       "features": [
         "mark-faces"
@@ -184,7 +184,7 @@
     {
       "file": "tests/orca-marks-proof.ts",
       "target": "tests/orca-marks-proof.ts",
-      "sha256": "838ce2794036488d8f840ad910f093bf603874f70899eb02142f6615498b5e24",
+      "sha256": "6aa02426a052b7091ac091c8d377aac9dd0e59c060409b2dddfff547dc213fba",
       "group": "mark-faces",
       "run": [
         "{bun}",
