@@ -2,7 +2,7 @@
 // sources stand in for Plannotator's files; the last tests run build.mjs itself on a throwaway folder.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -257,6 +257,56 @@ test('build.mjs --fit: a checkout the required group does not fit exits 3 and na
     assert.match(run.stderr, /required group orca-mode: edit orca-mode\/bridge-wakes-orca \(packages\/server\/inbox\.ts\) does not fit: packages\/server\/inbox\.ts is not in this Plannotator/)
   } finally {
     rmSync(empty, { recursive: true, force: true })
+  }
+})
+
+test('build.mjs: upstream’s tests that fail once are run again; failing twice stops the build', { skip: process.platform === 'win32' && 'the stand-in Bun is a sh script' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'orca-build-again-'))
+  try {
+    // A copy of the build folder with a recipe of one small edit and one test step, and a stand-in for Bun.
+    const folder = join(root, 'plannotator')
+    cpSync(fileURLToPath(new URL('../plannotator', import.meta.url)), folder, { recursive: true })
+    const edits = JSON.stringify({ v: 1, edits: [{ id: 'one', file: 'a.ts', anchor: 'const a = 1', after: ['const b = 2'] }] })
+    writeFileSync(join(folder, 'edits', 'orca-mode.json'), edits)
+    writeFileSync(join(folder, 'recipe.json'), JSON.stringify({
+      ...RECIPE,
+      groups: [{ name: 'orca-mode', required: true, features: RECIPE.groups.flatMap((g) => g.features), file: 'edits/orca-mode.json', sha256: createHash('sha256').update(edits).digest('hex') }],
+      modules: RECIPE.modules.filter((m) => m.generated === 'build-info'),
+      gates: [],
+      steps: { prepare: [], check: [['{bun}', 'test', 'a.test.ts']], build: [] }
+    }))
+    const bun = join(root, 'bun')
+    writeFileSync(bun, `#!/bin/sh\nif [ "$1" = --version ]; then echo ${RECIPE.bun.version}; exit 0; fi\necho run >> "${root}/runs"\n[ "$(wc -l < "${root}/runs")" -gt "$(cat "${root}/failures")" ]\n`, { mode: 0o755 })
+    const git = (...args) => {
+      const done = spawnSync('git', ['-C', source, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
+      assert.equal(done.status, 0, done.stderr)
+      return done.stdout.trim()
+    }
+    const source = join(root, 'source')
+    mkdirSync(source)
+    writeFileSync(join(source, 'a.ts'), 'const a = 1\n')
+    git('init', '-q', '-b', 'source')
+    git('add', '.')
+    git('commit', '-q', '-m', 'a')
+    const commit = git('rev-parse', 'HEAD')
+    const build = (failures) => {
+      git('checkout', '-q', '--', '.')
+      git('clean', '-fdq')
+      rmSync(join(root, 'runs'), { force: true })
+      writeFileSync(join(root, 'failures'), String(failures))
+      const run = spawnSync(process.execPath, [join(folder, 'build.mjs'), '--check-only', '--version', '9.9.9', '--commit', commit, '--target', 'linux-x64', '--source', source, '--bun', bun, '--work', join(root, 'work')], { encoding: 'utf8' })
+      return { status: run.status, stderr: run.stderr, runs: readFileSync(join(root, 'runs'), 'utf8').trim().split('\n').length }
+    }
+    const clean = build(0)
+    assert.deepEqual([clean.status, clean.runs], [0, 1], clean.stderr)
+    const flaky = build(1)
+    assert.deepEqual([flaky.status, flaky.runs], [0, 2], flaky.stderr)
+    assert.match(flaky.stderr, /running upstream's tests once more/)
+    const broken = build(2)
+    assert.deepEqual([broken.status, broken.runs], [4, 2], broken.stderr)
+    assert.match(broken.stderr.trim().split('\n').at(-1), /^orca-build: .* test a\.test\.ts failed: exit 1$/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

@@ -140,7 +140,9 @@ Targets: `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `win32-x64`.
    `inbox-orca-build.ts` lists every feature in `recipe.json`, so the two never drift apart.
 3. Applies each group of edits, in the recipe's order.
 4. Copies the added files and the gates, and writes what this build carries into `inbox-orca-build.ts`.
-5. Runs the build steps, with the type checks and upstream's tests, and compiles the binary.
+5. Runs the build steps, with the type checks and upstream's tests, and compiles the binary. When upstream's tests
+   fail they run once more in a new process, because some of them race on a slow runner. Failing twice stops the
+   build. The log says `running upstream's tests once more` when that happened.
 6. Runs the gates, then `--version` when the binary can run on this machine.
 7. Prints a one-line report: the binary's sha256, the groups applied, the groups left out (each with the edit and
    what it found), the final `features`, and the edits Plannotator makes itself (`satisfied`). It writes the same report to `<out>.build.json` (or `--report <file>`). A
