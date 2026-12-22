@@ -40,6 +40,11 @@ it, the link opens the chat's workspace instead.
 
 The worker runs the CLI that ships inside the same Orca, so the two are always the same version.
 
+Orca runs plugins in Electron or, on some installs, in its own Bun engine, which cannot run a
+script. The launcher, the updater and the CLI are always started with Orca's Electron program
+(`src/orca-node.ts`). If an Orca update moves that program, the plugin's log says it was not found
+and the launchers already in place are left as they are.
+
 ## The Orca build
 
 The Orca build follows Plannotator's releases by itself (see
@@ -89,6 +94,9 @@ so a breaking update shows up as a failed run rather than as a missing reply. It
 - the plugin inside a real Orca on Windows with the newest releases: installed, and a reply
   delivered to a real native chat. There is no update half there, because the Windows installer
   keeps one Orca.
+
+Each run inside a real Orca happens twice: with Orca running plugins in Electron, and in its Bun
+engine, which Orca turns on for a share of installs.
 
 That update test passed locally from Orca 1.4.258 and Plannotator 0.28.63 to Orca 1.4.261 and
 Plannotator 0.28.66.

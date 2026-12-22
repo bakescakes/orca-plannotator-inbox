@@ -12,6 +12,7 @@
 // on every plugin update.
 import { chmod, copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { requireOrcaNode } from './orca-node'
 import { canonicalSession, isRecord } from './util'
 
 export const HEARTBEAT_MS = 15_000
@@ -46,7 +47,7 @@ export function launcherPath(dir: string, platform: NodeJS.Platform = process.pl
   return join(dir, launcherName(platform))
 }
 
-/** `node` is the binary that runs the wrapper: Orca's own, in Node mode, so nobody needs Node installed. */
+/** `node` is the binary that runs the wrapper: Orca's own (src/orca-node.ts), in Node mode, so nobody needs Node installed. */
 export function launcherScript(dir: string, node: string, platform: NodeJS.Platform = process.platform): string {
   const script = join(dir, 'inbox-mcp.mjs')
   if (platform === 'win32') {
@@ -94,7 +95,7 @@ export function upgradeCommand(dir: string, platform: NodeJS.Platform = process.
 }
 
 /** Puts the launcher and the wrapper in place. Safe to repeat; a running agent keeps the copy it started with. */
-export async function installShared(dir: string, wrapperSource: string, node: string = process.execPath): Promise<string> {
+export async function installShared(dir: string, wrapperSource: string, node: string = requireOrcaNode()): Promise<string> {
   await mkdir(join(dir, 'sessions'), { recursive: true, mode: 0o700 })
   const wrapper = join(dir, 'inbox-mcp.mjs')
   const temporary = `${wrapper}.${process.pid}.tmp`

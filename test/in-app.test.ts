@@ -31,6 +31,8 @@ const CLI = text('ORCA_INAPP_CLI')
 const BINARY = text('PLANNOTATOR_E2E_BIN')
 const CLI_BEFORE = text('ORCA_INAPP_CLI_BEFORE')
 const BINARY_BEFORE = text('PLANNOTATOR_E2E_BIN_BEFORE')
+/** `bun` or `electron`: the engine Orca is made to run plugins in. Empty: whichever this install gets. */
+const ENGINE = text('ORCA_INAPP_ENGINE')
 const CLAUDE = findClaude(text('PATH'))
 const WINDOWS = process.platform === 'win32'
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url))
@@ -80,8 +82,11 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
     ...(WINDOWS ? await windowsHomeEnv(home, bin) : {}),
     ORCA_E2E_USER_DATA_DIR: profile,
     ORCA_USER_DATA_PATH: profile,
-    ORCA_E2E_HEADLESS: '1'
+    ORCA_E2E_HEADLESS: '1',
+    ...(ENGINE === 'electron' ? { ORCA_DISABLE_BUN_AOT_RUNTIME: '1' } : {})
   } as NodeJS.ProcessEnv
+  // Orca turns its Bun engine on for a share of installs, picked at random; this is a person's own opt-in to it.
+  if (ENGINE === 'bun') await writeFile(join(profile, 'orca-data.json'), JSON.stringify({ settings: { experimentalBunAotRuntime: true } }))
   // This test is the plugin with the Plannotator a person installed, so "Use the Orca build of Plannotator" is
   // switched off the way Orca's Settings stores it. Left on, the worker downloads the published build and
   // restarts the Inbox on it halfway through (test/in-app-build.test.ts is the test of that).
@@ -111,6 +116,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
     serve.stderr.on('data', (chunk: Buffer) => (serveLog += chunk.toString('utf8')))
     let agent: ReturnType<typeof spawn> | null = null
     let lastPoll = ''
+    let launcherSays = ''
     try {
       await until(() => serveLog.includes('orca_server_ready'), 'the second Orca to start', 90_000)
       const version = ((await orca('status')).result?.runtime as { appVersion?: string } | undefined)?.appVersion
@@ -136,6 +142,11 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       const app = `${await realpath(orcaAppFolder(cli))}${sep}`
       assert.ok(WINDOWS ? launcher.toLowerCase().includes(app.toLowerCase()) : launcher.includes(app), `the launcher runs this Orca’s own program:\n${launcher}`)
 
+      // Which engine Orca really used: the worker says so when it is the Bun one.
+      const bun = (await run(cli, ['plugin', 'logs', 'local.plannotator-inbox', '--json'])).includes('in its Bun engine')
+      if (ENGINE) assert.equal(bun ? 'bun' : 'electron', ENGINE, 'the engine Orca runs the plugin in')
+      assert.doesNotMatch(launcher, /orca-runtime/, 'the launcher never names the Bun engine, which runs no scripts')
+
       // A real native chat. Its agent is not signed in here; the chat exists all the same.
       const launched = await orca('agent', 'launch', '--agent', 'claude', '--worktree', `path:${project}`, '--surface', 'chat', '--prompt', 'Automated test: no action needed.')
       const outcome = launched.result?.outcome
@@ -152,6 +163,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       assert.equal(chatEnv.ORCA_AGENT_SESSION_ID, session)
       assert.ok(chatEnv.ORCA_CLI_COMMAND, `Orca names its CLI to a chat: ${Object.keys(chatEnv).join(', ')}`)
       agent = spawnProgram(launcherPath(shared), [], { cwd: project, env: { ...plannotatorEnv, PLANNOTATOR_BIN: plannotator, ...chatEnv }, stdio: ['pipe', 'pipe', 'pipe'] })
+      agent.stderr?.on('data', (chunk: Buffer) => (launcherSays += chunk.toString('utf8')))
       const mcp = mcpClient(agent as never)
       const hello = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'orca-plannotator-inapp', version: '0' } })
       assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
@@ -223,12 +235,12 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       const page = await clicked.text()
       assert.equal(clicked.status, 200, page)
       const how = /Opened the chat/.test(page) ? 'the chat tab' : 'the workspace'
-      return `Orca ${version}, Plannotator ${health.version} (link opened ${how})`
+      return `Orca ${version}, Plannotator ${health.version}, ${bun ? 'Bun' : 'Electron'} engine (link opened ${how})`
     } catch (error) {
       const logs = await run(cli, ['plugin', 'logs', 'local.plannotator-inbox', '--json'])
       const seen = await readdir(chatEnvDir).catch(() => [] as string[])
       const agentSays = await run(chatAgent, ['--version'])
-      process.stderr.write(`the Inbox last answered the test’s poll: ${lastPoll || 'not asked'}\nsecond Orca said:\n${serveLog.slice(-12_000)}\nthe plugin logged:\n${logs.slice(0, 3000)}\nchats whose agent started: ${JSON.stringify(seen)}\nthe agent program (${await realpath(CLAUDE!)}) says: ${agentSays.trim() || 'nothing'}\n`)
+      process.stderr.write(`the Inbox last answered the test’s poll: ${lastPoll || 'not asked'}\nthe launcher said: ${launcherSays.slice(-2000) || 'nothing'}\nsecond Orca said:\n${serveLog.slice(-12_000)}\nthe plugin logged:\n${logs.slice(0, 3000)}\nchats whose agent started: ${JSON.stringify(seen)}\nthe agent program (${await realpath(CLAUDE!)}) says: ${agentSays.trim() || 'nothing'}\n`)
       throw error
     } finally {
       agent?.stdin?.end()

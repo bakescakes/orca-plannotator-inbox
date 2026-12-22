@@ -45,6 +45,7 @@ Inside a real Orca, without touching yours:
 # from 1.4.266 closes a chat whose Claude is not signed in) keeps the chat open, and nothing leaves
 # this computer. It makes no bot: Orca creates a bot only from its own window or a
 # paired device, never through its CLI, so bots are covered by tests on recorded `worktree ps` rows.
+# ORCA_INAPP_ENGINE=bun or =electron picks the engine that Orca runs plugins in.
 ORCA_INAPP_CLI=/path/to/Orca.app/Contents/Resources/bin/orca \
 PLANNOTATOR_E2E_BIN="$(command -v plannotator)" orca plugin test .
 ```

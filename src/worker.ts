@@ -14,6 +14,7 @@ import type { KeyValue } from './ledger'
 import type { OwnedSession } from './lifecycle'
 import { resolveDataDir, sharedDir, type Env } from './paths'
 import { startNavigation, type Navigation, type NavigationDeps } from './navigation'
+import { inBunEngine, orcaNode } from './orca-node'
 import { OrcaCli, PromptKinds, findProfile, locateOrcaCli } from './orca-cli'
 import type { ActionResult, AgentLink, BuildInfo, OwnAgentId, ServerMode, Status } from './protocol'
 import { installShared, launcherPath } from './shared'
@@ -57,6 +58,8 @@ export type Runtime = {
 }
 
 function defaultRuntime(): Runtime {
+  // Orca's Bun engine starts with BUN_OPTIONS for itself. Plannotator is a Bun program too and would read it.
+  if (inBunEngine()) delete process.env.BUN_OPTIONS
   const env = process.env as Env
   const home = homedir()
   let note = ''
@@ -229,6 +232,7 @@ export async function start(orca: OrcaWorkerApi, overrides: Partial<Runtime> = {
   }
 
   if (runtime.note) orca.log(runtime.note)
+  if (inBunEngine()) orca.log(`Orca runs this plugin in its Bun engine; scripts run with ${orcaNode() ?? 'nothing: Orca’s own program was not found'}`)
   try {
     await installShared(runtime.sharedDir, runtime.wrapperSource)
   } catch (error) {
