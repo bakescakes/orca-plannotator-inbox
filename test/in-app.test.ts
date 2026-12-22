@@ -134,6 +134,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       const plugins = (await orca('plugin', 'list')).result?.plugins as { pluginKey: string; status: string }[]
       assert.equal(plugins.find((plugin) => plugin.pluginKey.endsWith('plannotator-inbox'))?.status, 'running')
       const launcher = await readFile(launcherPath(shared), 'utf8')
+      process.stderr.write(`DIAG first=${first} launcher:\n${launcher}\n${await run('/bin/sh', ['-c', 'ps -eo pid,ppid,args --width 500 | grep -E "plugin-host|orca-runtime" | grep -v grep'])}\n`)
       const app = `${await realpath(orcaAppFolder(cli))}${sep}`
       assert.ok(WINDOWS ? launcher.toLowerCase().includes(app.toLowerCase()) : launcher.includes(app), `the launcher runs this Orca’s own program:\n${launcher}`)
 
@@ -228,7 +229,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       return `Orca ${version}, Plannotator ${health.version} (link opened ${how})`
     } catch (error) {
       const logs = await run(cli, ['plugin', 'logs', 'local.plannotator-inbox', '--json'])
-      const files = await run('/bin/sh', ['-c', `ps -eo pid,ppid,etime,stat,wchan:20,args --width 260 | grep -v ' ps ' | grep -iE 'plannotator|inbox-mcp|orca-caller' ; ls -la ${dataDir} ${dataDir}/inbox ${shared}; cat ${shared}/state.json; for f in $(find ${dataDir} -name '*.log' -o -name 'inbox.json' -o -name '*debug*' -type f); do echo "== $f"; tail -c 5000 $f; done`])
+      const files = await run('/bin/sh', ['-c', `cat ${shared}/inbox-mcp; ps -eo pid,ppid,args --width 400 | grep plugin-host | grep -v grep; ps -eo pid,ppid,etime,stat,wchan:20,args --width 260 | grep -v ' ps ' | grep -iE 'plannotator|inbox-mcp|orca-caller' ; ls -la ${dataDir} ${dataDir}/inbox ${shared}; cat ${shared}/state.json; for f in $(find ${dataDir} -name '*.log' -o -name 'inbox.json' -o -name '*debug*' -type f); do echo "== $f"; tail -c 5000 $f; done`])
       process.stderr.write(`DIAG launcher stderr:\n${launcherSaid}\nDIAG files:\n${files}\n`)
       const seen = await readdir(chatEnvDir).catch(() => [] as string[])
       const agentSays = await run(chatAgent, ['--version'])
