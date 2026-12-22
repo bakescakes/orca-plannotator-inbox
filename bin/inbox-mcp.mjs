@@ -1116,9 +1116,14 @@ export function main(env = process.env) {
     return
   }
 
+  const T0 = Date.now()
+  const dbg = (text) => process.stderr.write(`DBG ${Date.now() - T0}ms ${text}\n`)
   const inboxDir = dataDir(childEnv)
   const cli = findOrcaCli(env)
-  const prover = createProver(() => proveCaller(session, cli, childEnv))
+  dbg(`binary ${binary} cli ${cli} dir ${inboxDir} pid ${child.pid}`)
+  child.on('exit', (code, signal) => dbg(`child exit ${code} ${signal}`))
+  child.stdout.on('data', (chunk) => dbg(`child wrote ${chunk.length}: ${chunk.toString('utf8').slice(0, 160)}`))
+  const prover = createProver(async () => { dbg('prove start'); const proof = await proveCaller(session, cli, childEnv); dbg(`proof ${JSON.stringify(proof)}`); return proof })
   const store = receipts(shared, real(inboxDir))
   const schemas = new Map()
   const listRequests = new Set()
@@ -1170,6 +1175,7 @@ export function main(env = process.env) {
     if (!isRecord(message)) return line
     if (message.method === 'tools/list' && message.id !== undefined) listRequests.add(message.id)
     if (message.method === 'initialize' && message.id !== undefined) initRequests.add(message.id)
+    dbg(`agent asks ${message.method}`)
     if (message.method !== 'tools/call') return line
     // While the plugin is not delivering there is nothing to prove: Plannotator's own call.
     if (!context.delivering()) return line

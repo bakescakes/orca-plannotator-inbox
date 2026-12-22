@@ -111,6 +111,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
     serve.stderr.on('data', (chunk: Buffer) => (serveLog += chunk.toString('utf8')))
     let agent: ReturnType<typeof spawn> | null = null
     let lastPoll = ''
+    let launcherSaid = ''
     try {
       await until(() => serveLog.includes('orca_server_ready'), 'the second Orca to start', 90_000)
       const version = ((await orca('status')).result?.runtime as { appVersion?: string } | undefined)?.appVersion
@@ -152,6 +153,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       assert.equal(chatEnv.ORCA_AGENT_SESSION_ID, session)
       assert.ok(chatEnv.ORCA_CLI_COMMAND, `Orca names its CLI to a chat: ${Object.keys(chatEnv).join(', ')}`)
       agent = spawnProgram(launcherPath(shared), [], { cwd: project, env: { ...plannotatorEnv, PLANNOTATOR_BIN: plannotator, ...chatEnv }, stdio: ['pipe', 'pipe', 'pipe'] })
+      agent.stderr?.on('data', (chunk: Buffer) => (launcherSaid += chunk.toString('utf8')))
       const mcp = mcpClient(agent as never)
       const hello = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'orca-plannotator-inapp', version: '0' } })
       assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
@@ -226,6 +228,8 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       return `Orca ${version}, Plannotator ${health.version} (link opened ${how})`
     } catch (error) {
       const logs = await run(cli, ['plugin', 'logs', 'local.plannotator-inbox', '--json'])
+      const files = await run('/bin/sh', ['-c', `ps -eo pid,ppid,etime,stat,wchan:20,args --width 260 | grep -v ' ps ' | grep -iE 'plannotator|inbox-mcp|orca-caller' ; ls -la ${dataDir} ${dataDir}/inbox ${shared}; cat ${shared}/state.json; for f in $(find ${dataDir} -name '*.log' -o -name 'inbox.json' -o -name '*debug*' -type f); do echo "== $f"; tail -c 5000 $f; done`])
+      process.stderr.write(`DIAG launcher stderr:\n${launcherSaid}\nDIAG files:\n${files}\n`)
       const seen = await readdir(chatEnvDir).catch(() => [] as string[])
       const agentSays = await run(chatAgent, ['--version'])
       process.stderr.write(`the Inbox last answered the test’s poll: ${lastPoll || 'not asked'}\nsecond Orca said:\n${serveLog.slice(-12_000)}\nthe plugin logged:\n${logs.slice(0, 3000)}\nchats whose agent started: ${JSON.stringify(seen)}\nthe agent program (${await realpath(CLAUDE!)}) says: ${agentSays.trim() || 'nothing'}\n`)
