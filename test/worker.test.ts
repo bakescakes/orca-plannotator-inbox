@@ -28,7 +28,8 @@ async function machine(settings: Record<string, string | boolean> = {}, existing
   /** What "Open Inbox" does besides being recorded: nothing, unless a test says. */
   const onOpen: { run: ((dir: string) => Promise<void>) | null; answer: { ok: boolean; message: string } } = { run: null, answer: { ok: true, message: 'The Inbox is open.' } }
   const updaterRuns: string[][] = []
-  const updater: { next: UpdaterResult | null } = { next: null }
+  /** `next`: what the updater answers; `onRun`: called first on each run, with its arguments. */
+  const updater: { next: UpdaterResult | null; onRun: ((args: string[]) => void) | null } = { next: null, onRun: null }
   const runtime: Partial<Runtime> = {
     env: { PATH: '/nowhere' },
     home,
@@ -45,6 +46,7 @@ async function machine(settings: Record<string, string | boolean> = {}, existing
     builds: {
       runUpdater: async (args) => {
         updaterRuns.push(args)
+        updater.onRun?.(args)
         return updater.next ?? { ok: true, detail: 'Nothing to do.', latest: null }
       }
     }
@@ -317,7 +319,10 @@ test('the Orca build: the updater is installed, runs once at start, and its stat
   }
 })
 
-/** Puts an Orca build of Plannotator 0.28.66 in use in `shared`, as the updater records it. */
+/**
+ * Puts an Orca build of Plannotator 0.28.66 in use in `shared`, as the updater records it. The worker
+ * looks every 30 ms and may move a standard Inbox at once, and only once: set `updater.next` before this.
+ */
 async function installBuild(shared: string): Promise<void> {
   const binary = join(shared, 'plannotator', 'versions', '0.28.66-orca.1', process.platform === 'win32' ? 'plannotator.exe' : 'plannotator')
   await mkdir(join(binary, '..'), { recursive: true, mode: 0o700 })
@@ -335,9 +340,9 @@ test('a standard Inbox while its release’s build is in use is restarted on it 
   const t = await machine()
   try {
     await until(() => t.updaterRuns.length >= 1, 'the first look for an Orca build')
-    await installBuild(t.shared)
     const moved = 'The Inbox started on standard Plannotator 0.28.66 (pid 812); restarted it on the Orca build 0.28.66 (orca.1).'
     t.updater.next = { ok: true, restarted: true, detail: moved }
+    await installBuild(t.shared)
     // The Inbox answers as standard Plannotator (no Orca route): after a login, its own login item started it.
     const before = await t.worker.request('status.get', { fresh: true })
     assert.deepEqual([before.build?.mode, before.server], ['orca-build', 'stock'])
@@ -372,9 +377,9 @@ test('a failed automatic restart shows its reason and keeps Restart; nothing is 
   const t = await machine()
   try {
     await until(() => t.updaterRuns.length >= 1, 'the first look for an Orca build')
-    await installBuild(t.shared)
     const failed = 'The Orca build of Plannotator 0.28.66 did not answer within 30 seconds, so the Inbox runs on stock Plannotator again.'
     t.updater.next = { ok: false, detail: failed }
+    await installBuild(t.shared)
     await t.worker.request('status.get', { fresh: true })
     await until(() => moves(t.updaterRuns) === 1, 'the restart on the build')
     await until(async () => (await t.worker.request('status.get', { fresh: true })).build?.lastError === failed, 'the reason in the panel')
@@ -408,10 +413,15 @@ test('a Check now whose restart of a standard Inbox fails is not followed by a s
   const t = await machine()
   try {
     await until(() => t.updaterRuns.length >= 1, 'the first look for an Orca build')
-    await installBuild(t.shared)
     const failed =
       'The Orca build of Plannotator 0.28.66 (orca.1) is already the newest, and it stays in use. The Inbox was running standard Plannotator. The Orca build of Plannotator 0.28.66 did not answer within 30 seconds, so the Inbox runs on stock Plannotator again.'
     t.updater.next = { ok: true, installed: false, restarted: false, restartFailed: true, version: '0.28.66', build: 'orca.1', detail: failed }
+    // The standard Inbox answers only once Check now runs: before that, the worker's own look would move it first.
+    t.inbox.state.up = false
+    t.updater.onRun = (args) => {
+      if (args.includes('--again')) t.inbox.state.up = true
+    }
+    await installBuild(t.shared)
     assert.deepEqual(await t.worker.request('build.check'), { ok: false, message: failed })
     assert.deepEqual(t.updaterRuns.at(-1), ['--again'])
     // The fall back started the Inbox again on standard Plannotator: many looks, and no restart of it.
