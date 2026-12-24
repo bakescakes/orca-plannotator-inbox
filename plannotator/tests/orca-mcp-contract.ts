@@ -95,8 +95,9 @@ const source = readFileSync(shimPath, "utf8");
 // The one spread a set may hold, last: INBOX_SPACE_TOOLS, from the one module the shim takes it from. Its names are read
 // as narrowly as the sets are, and only when a set spreads it.
 const SPREAD = /,\s*\.\.\.INBOX_SPACE_TOOLS\s*,?\s*\]$/;
-function spreadNames(): string {
-  const imported = source.match(/^import \{ INBOX_SPACE_TOOLS \} from "@plannotator\/shared\/inbox\/spaces\/tools";$/gm) ?? [];
+const SHIM_SPACE_IMPORT = /^import \{ INBOX_SPACE_TOOLS \} from "@plannotator\/shared\/inbox\/spaces\/tools";$/gm;
+function spreadNames(from: string, importedAs: RegExp): string {
+  const imported = from.match(importedAs) ?? [];
   requireContract(imported.length === 1, "INBOX_SPACE_TOOLS is not imported as reviewed; review shim source before admission");
   const path = join(upstream, "packages/shared/inbox/spaces/tools.ts");
   requireContract(statSync(path).size <= 64 * 1024, "space tool names exceed bounded inspection; review before admission");
@@ -104,16 +105,49 @@ function spreadNames(): string {
   requireContract(found.length === 1, "INBOX_SPACE_TOOLS declaration changed; review before admission");
   return found[0][1].trim().replace(/,$/, "");
 }
-const actualSets: Record<string, string[]> = {};
-for (const name of SET_NAMES) {
+// `author-tools` module (after 0.29.52): AUTHOR_TOOLS moved, unchanged, to packages/shared/inbox/author-tools.ts, so
+// the server's own callers share the shim's list; the shim imports it and exports it again. Only that exact pair in
+// the shim sends the reading there, and only for AUTHOR_TOOLS: the module must declare the set once, exported, as
+// narrowly as the shim did, and its one spread is still INBOX_SPACE_TOOLS, from the module beside it.
+const MOVED: Record<string, {path: string; imported: RegExp; exported: RegExp; spaceImport: RegExp}> = {
+  AUTHOR_TOOLS: {
+    path: "packages/shared/inbox/author-tools.ts",
+    imported: /^import \{ AUTHOR_TOOLS \} from "@plannotator\/shared\/inbox\/author-tools";$/gm,
+    exported: /^export \{ AUTHOR_TOOLS \};$/gm,
+    spaceImport: /^import \{ INBOX_SPACE_TOOLS \} from "\.\/spaces\/tools";$/gm,
+  },
+};
+function declarationOf(name: string): {literal: string; from: string; spaceImport: RegExp} {
   // Deliberately narrow extraction: changed representation is a review gate,
   // never a guess that an unrecognized declaration has the old meaning. An exported set is the same declaration
   // (0.29.2 exports AUTHOR_TOOLS for `inbox call`); its literal is still checked below.
-  const pattern = new RegExp("^(?:export )?const " + name + "\\s*=\\s*new Set\\(\\s*(\\[[^\\]]*\\])\\s*\\)\\s*;", "gm");
-  const matches = [...source.matchAll(pattern)];
-  requireContract(matches.length === 1, name + " declaration changed; review shim source before admission");
+  const pattern = (exportedOnly: boolean) =>
+    new RegExp("^" + (exportedOnly ? "export " : "(?:export )?") + "const " + name + "\\s*=\\s*new Set\\(\\s*(\\[[^\\]]*\\])\\s*\\)\\s*;", "gm");
+  const here = [...source.matchAll(pattern(false))];
+  const moved = MOVED[name];
+  const importedHere = moved ? (source.match(moved.imported) ?? []).length : 0;
+  if (!moved || importedHere === 0) {
+    requireContract(here.length === 1, name + " declaration changed; review shim source before admission");
+    return {literal: here[0][1], from: source, spaceImport: SHIM_SPACE_IMPORT};
+  }
+  // Never both: a set declared in the shim and also imported would leave which one the shim uses to a guess.
+  requireContract(here.length === 0 && importedHere === 1 && (source.match(moved.exported) ?? []).length === 1
+    && !new RegExp("\\b" + name + "\\s*(?:=[^=]|\\.(?:add|delete|clear)\\b)").test(source),
+    name + " declaration changed; review shim source before admission");
+  const path = join(upstream, moved.path);
+  requireContract(statSync(path).size <= 64 * 1024, name + " module exceeds bounded inspection; review before admission");
+  const module = readFileSync(path, "utf8");
+  const there = [...module.matchAll(pattern(true))];
+  requireContract(there.length === 1 && !new RegExp("\\b" + name + "\\s*\\.(?:add|delete|clear)\\b").test(module),
+    name + " module declaration changed; review " + moved.path + " before admission");
+  return {literal: there[0][1], from: module, spaceImport: moved.spaceImport};
+}
+const actualSets: Record<string, string[]> = {};
+for (const name of SET_NAMES) {
+  const declared = declarationOf(name);
   let actual: unknown;
-  const literal = SPREAD.test(matches[0][1]) ? matches[0][1].replace(SPREAD, () => ", " + spreadNames() + "]") : matches[0][1];
+  const literal = SPREAD.test(declared.literal)
+    ? declared.literal.replace(SPREAD, () => ", " + spreadNames(declared.from, declared.spaceImport) + "]") : declared.literal;
   try { actual = JSON.parse(literal); }
   catch { throw new Error(PREFIX + name + " is no longer a literal JSON string list; review before admission"); }
   requireContract(Array.isArray(actual) && actual.every(item => typeof item === "string") && new Set(actual).size === actual.length,
