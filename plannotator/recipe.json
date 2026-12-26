@@ -88,7 +88,7 @@
     {
       "name": "projects",
       "file": "edits/projects.json",
-      "sha256": "3573c1734f00489188cd187ef2ccec16f77bbc0fa880ad44982d3802502534e6",
+      "sha256": "ccc1b948666ce24b234cdfa565bc8f547335e11518d8e1dcc63276d08d00cba8",
       "required": false,
       "features": []
     },
