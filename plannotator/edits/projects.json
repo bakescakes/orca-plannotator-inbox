@@ -10,7 +10,7 @@
         ["const projectFolders = ", "const stockProjectFolders = "]
       ],
       "before": [
-        "orcaSurface.hook({ onChange: () => { for (const listener of deliveryListeners) listener(false, true, false, true); } });",
+        "orcaSurface.hook({ onChange: () => tellDeliveries(false, false, true) });",
         "const projectFolders = (rows?: readonly InboxListRow[]) => orcaSurface.markImported(stockProjectFolders(rows));"
       ]
     },
