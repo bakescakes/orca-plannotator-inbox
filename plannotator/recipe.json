@@ -184,7 +184,7 @@
     {
       "file": "tests/orca-marks-proof.ts",
       "target": "tests/orca-marks-proof.ts",
-      "sha256": "838ce2794036488d8f840ad910f093bf603874f70899eb02142f6615498b5e24",
+      "sha256": "54e02809bafe7deef157ad17c83e9e4098fb04d46050c437e49a2e589c4a9618",
       "group": "mark-faces",
       "run": [
         "{bun}",
