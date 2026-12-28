@@ -72,6 +72,20 @@ check(faces.hearAgentFacesEvent({ faces: picked, rev: 1 }), "the faces event is 
 
 const markOf = (id: string, host: string, fromProject: boolean) =>
   draw(createElement(marks.RowMarksScope, { look: { ...LIST_LOOK_DEFAULT, agentProjectIcons: fromProject } }, createElement(icons.HostMark, { host, agent: id })));
+// The icon alone. Plannotator after 0.29.58 lays the agent's tooltip target over the icon of one agent (AgentTip.tsx):
+// an empty element that draws nothing. It is taken off only as exactly that, and must name this agent; anything else
+// stays in what is compared.
+const iconOf = (el: HTMLElement, id: string, host: string): string => {
+  const icon = el.cloneNode(true) as HTMLElement;
+  const hits = [...icon.querySelectorAll(".ib-mk > [data-agent-tip]")] as HTMLElement[];
+  check(hits.length <= 1, `at most one tooltip target on ${id}'s icon`);
+  for (const hit of hits) {
+    check(hit.className === "ib-mk-hit" && hit.childNodes.length === 0 && !hit.hasAttribute("style"), `the tooltip target on ${id}'s icon draws nothing`);
+    check(hit.getAttribute("data-agent-tip") === id && hit.getAttribute("data-tip-host") === host, `the tooltip target on ${id}'s icon names that agent`);
+    hit.remove();
+  }
+  return icon.innerHTML;
+};
 const plain = (host: string) => draw(createElement(ui.HostMark, { host })).innerHTML;
 
 // Control: with the setting on, an agent with no face picked draws its project's tile, so the setting is in force here.
@@ -81,10 +95,10 @@ check(!markOf("ses_c", "claude-code", false).querySelector('[data-agent-face="pr
 for (const fromProject of [false, true]) {
   for (const host of hosts) {
     const el = markOf(`ses_${host}`, "orca", fromProject);
-    check(el.innerHTML === plain(host), `HostMark: mark:${host} draws ${host}'s own mark (project setting ${fromProject})`);
+    check(iconOf(el, `ses_${host}`, "orca") === plain(host), `HostMark: mark:${host} draws ${host}'s own mark (project setting ${fromProject})`);
     check(!el.querySelector('[data-agent-face="project"], .ib-pf'), `HostMark: mark:${host} is no project tile (project setting ${fromProject})`);
   }
-  check(markOf("ses_o", "orca", fromProject).innerHTML !== plain("orca"), `HostMark: mark:codex is not Orca's own mark (project setting ${fromProject})`);
+  check(iconOf(markOf("ses_o", "orca", fromProject), "ses_o", "orca") !== plain("orca"), `HostMark: mark:codex is not Orca's own mark (project setting ${fromProject})`);
 
   // The sidebar mark: the same agent through AgentMark, inside the same look.
   const side = draw(
