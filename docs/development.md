@@ -43,6 +43,13 @@ ORCA_INAPP_CLI=/path/to/Orca.app/Contents/Resources/bin/orca \
 PLANNOTATOR_CLI_ROUTING_BIN=/path/to/candidate/orca-plannotator orca plugin test .
 ```
 
+For release verification, run the same command with `PLANNOTATOR_CLI_ROUTING_INSTALL=1`
+from the checkout for the plugin being verified. The test installs that plugin in the
+disposable profile and checks that its worker is running. Use the published binary for
+this Mac after checking its manifest, SHA-256 and version. The test reads the original
+post’s author, the exact chat’s mailbox and the saved Inbox delivery receipt, then closes
+the disposable programs. The default profile and Inbox are outside the test.
+
 Inside a real Orca, without touching yours:
 
 ```sh

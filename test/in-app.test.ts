@@ -6,7 +6,8 @@
 // Orca itself vouches for, so it is run with the variables Orca really gave that chat's agent: the
 // `claude` on the throwaway PATH notes them down before it runs the real one.
 //
-// With PLANNOTATOR_CLI_ROUTING_BIN it exercises a CLI post and runs the engine directly, without a plugin install.
+// PLANNOTATOR_CLI_ROUTING_BIN tests a CLI post. It uses the engine directly unless
+// PLANNOTATOR_CLI_ROUTING_INSTALL=1 selects the installed worker in the disposable profile.
 // With ORCA_INAPP_CLI_BEFORE and/or PLANNOTATOR_E2E_BIN_BEFORE it is also an update test: the
 // older programs run first, then the newer ones take over the same profile and the same Inbox
 // data, with nothing installed or connected again, and a second reply must still arrive.
@@ -31,6 +32,7 @@ import { processesIn, stopProcessesIn } from './own-processes'
 const text = (name: string): string => (process.env[name] ?? '').trim()
 const CLI = text('ORCA_INAPP_CLI')
 const CLI_POST_BINARY = text('PLANNOTATOR_CLI_ROUTING_BIN')
+const DIRECT_ENGINE = Boolean(CLI_POST_BINARY) && text('PLANNOTATOR_CLI_ROUTING_INSTALL') !== '1'
 const BINARY = CLI_POST_BINARY || text('PLANNOTATOR_E2E_BIN')
 const CLI_BEFORE = text('ORCA_INAPP_CLI_BEFORE')
 const BINARY_BEFORE = text('PLANNOTATOR_E2E_BIN_BEFORE')
@@ -125,7 +127,7 @@ test(CLI_POST_BINARY ? 'a CLI post reaches its exact native Orca chat and record
       await until(() => serveLog.includes('orca_server_ready'), 'the second Orca to start', 90_000)
       const version = ((await orca('status')).result?.runtime as { appVersion?: string } | undefined)?.appVersion
 
-      if (CLI_POST_BINARY) {
+      if (DIRECT_ENGINE) {
         // Run the checkout's delivery engine against the disposable profile without installing a plugin.
         assert.equal((await orca('repo', 'add', '--path', project, '--kind', 'git')).ok, true)
         await run(plannotator, ['inbox', '--open'], { env: plannotatorEnv })
@@ -154,7 +156,7 @@ test(CLI_POST_BINARY ? 'a CLI post reaches its exact native Orca chat and record
       const state = async (): Promise<{ at: number; delivering: boolean } | null> => (existsSync(join(shared, 'state.json')) ? JSON.parse(await readFile(join(shared, 'state.json'), 'utf8')) : null)
       await until(async () => { const now = await state(); return now !== null && now.at >= started && now.delivering === true }, 'the installed worker to say it delivers', 60_000)
       const plugins = (await orca('plugin', 'list')).result?.plugins as { pluginKey: string; status: string }[]
-      if (!CLI_POST_BINARY) assert.equal(plugins.find((plugin) => plugin.pluginKey.endsWith('plannotator-inbox'))?.status, 'running')
+      if (!DIRECT_ENGINE) assert.equal(plugins.find((plugin) => plugin.pluginKey.endsWith('plannotator-inbox'))?.status, 'running')
       const launcher = await readFile(launcherPath(shared), 'utf8')
       const app = `${await realpath(orcaAppFolder(cli))}${sep}`
       assert.ok(WINDOWS ? launcher.toLowerCase().includes(app.toLowerCase()) : launcher.includes(app), `the launcher runs this Orca’s own program:\n${launcher}`)
@@ -254,12 +256,14 @@ test(CLI_POST_BINARY ? 'a CLI post reaches its exact native Orca chat and record
       )
 
       if (CLI_POST_BINARY) {
-        await until(() => engine?.deliveryState(session, replyId) === 'acknowledged', 'the durable delivery record', 30_000)
+        if (engine) {
+          await until(() => engine?.deliveryState(session, replyId) === 'acknowledged', 'the durable delivery record', 30_000)
+        }
         const { thread } = await (await fetch(`${origin}/api/inbox/threads/${messageId}`)).json() as { thread: { messages: { id: string; delivery?: { host: string; session: string } }[] } }
         const delivered = thread.messages.find((message) => message.id === replyId)?.delivery
         assert.equal(delivered?.host, 'orca')
         assert.equal(delivered?.session, session)
-        return `Orca ${version}, Plannotator ${health.version} (CLI post, exact chat, Inbox acknowledgement)`
+        return `Orca ${version}, Plannotator ${health.version} (CLI post via ${DIRECT_ENGINE ? "checkout engine" : "installed worker"}, exact chat, Inbox acknowledgement)`
       }
 
       // The message the chat sent ends with a signed link, and that link opens the chat in this Orca.
