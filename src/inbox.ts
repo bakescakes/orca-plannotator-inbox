@@ -667,7 +667,7 @@ export class InboxClient {
       messages.set(item.id, {
         id: item.id,
         replyTo: text(item.reply_to),
-        author: { kind: text(author.kind), host: text(author.host), session: text(author.session) },
+        author: { kind: text(author.kind), host: author.host == null ? null : (text(author.host) ?? ''), session: text(author.session) },
         to: to === null ? null : { host: text(to.host), session: text(to.session) },
         createdAt: text(item.created_at)
       })

@@ -98,6 +98,7 @@ const CLI_OUTPUT_LIMIT = 16 * 1024 * 1024
 /** How long Orca may take to name the caller, as its own CLI allows. */
 const CALLER_TIMEOUT_MS = 10_000
 const CALLER_FLAG = '--orca-caller'
+const CLI_IDENTITY_FLAG = '--orca-inbox-identity'
 /** Where Orca has kept its runtime client under `app.asar.unpacked/out`; the first that exists wins. */
 const ORCA_CLIENTS = [['cli', 'runtime', 'client.js'], ['cli', 'runtime-client.js']]
 
@@ -538,6 +539,20 @@ export async function proveCaller(session, binary, env, run = runCli) {
     if (caller) state.caller = caller
   }
   return readProof(session, status, worktrees, repos)
+}
+
+/** One-shot proof for the Orca build's shell command, using the same checks as stdio MCP. */
+async function cliIdentity(env) {
+  const session = nativeSession(env)
+  const shared = sharedDir(env)
+  const inbox = dataDir(env)
+  if (!session || env.PLANNOTATOR_PAIRING || !workerDelivers(shared, inbox)) return null
+  const cli = findOrcaCli(env)
+  if (!cli) return null
+  const proof = await createProver(() => proveCaller(session, cli, env)).within(INIT_WAIT_MS)
+  if (!proof || !workerDelivers(shared, inbox) || !withinProjects(proof.roots, workerProjects(shared))) return null
+  registerSession(shared, { session, raw: session, projectPath: proof.working, dataDir: inbox, at: Date.now() })
+  return { session, name: proof.agent ?? agentName(env) ?? 'Orca', project: proof.project, roots: proof.roots }
 }
 
 /** Keeps one proof for the process: looked at again in the background, tried again after a failure. */
@@ -1208,5 +1223,7 @@ const invoked = process.argv[1] ? real(process.argv[1]) : ''
 const self = real(fileURLToPath(import.meta.url))
 if (invoked && (process.platform === 'win32' ? invoked.toLowerCase() === self.toLowerCase() : invoked === self)) {
   if (process.argv[2] === CALLER_FLAG && process.argv.length === 4) void answerCaller(process.argv[3])
-  else main()
+  else if (process.argv[2] === CLI_IDENTITY_FLAG && process.argv.length === 3) {
+    void cliIdentity(process.env).catch(() => null).then((proof) => process.stdout.write(JSON.stringify(proof)))
+  } else main()
 }

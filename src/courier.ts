@@ -21,9 +21,9 @@ export type Outcome = 'acknowledged' | 'queued' | 'deferred' | 'blocked' | 'reje
  * The chat a reply goes to. `roots` are the chat's own folders (its worktree, its repository root,
  * the folder its agent runs in), when known: a reply's thread must belong to one of them.
  */
-export type Route = { session: string; raw: string; roots?: readonly string[] }
+export type Route = { session: string; raw: string; roots?: readonly string[]; legacyRoots?: readonly string[] }
 /** What the checks on a reply's source found. */
-export type Verdict = { kind: 'deliver' } | { kind: 'early' } | { kind: 'refuse'; reason: string }
+export type Verdict = { kind: 'deliver'; legacy?: true } | { kind: 'early' } | { kind: 'refuse'; reason: string }
 
 export const AMBIGUOUS = 'It is not known whether Orca received this reply, so it was not sent again.'
 const RECONCILE_AFTER_MS = 30_000
@@ -85,7 +85,7 @@ export function judgeSource(
   source: Pick<ThreadSource, 'messages'>,
   replyId: string,
   session: string,
-  options: { boundary?: number | null; threadRoot?: string; roots?: readonly string[] } = {}
+  options: { boundary?: number | null; threadRoot?: string; roots?: readonly string[]; legacyRaw?: string } = {}
 ): Verdict {
   const item = source.messages.get(replyId)
   if (!item) return { kind: 'refuse', reason: REFUSED.gone }
@@ -112,6 +112,14 @@ export function judgeSource(
     // The first agent up the chain is the one that asked.
     if (current.author.kind === 'agent') {
       if (current.author.host === 'orca' && mine(current.author.session)) return { kind: 'deliver' }
+      // A hostless CLI post can only qualify when the person replied to that exact post.
+      // A known non-Orca author using the same session makes even that match ambiguous.
+      if (hop === 1 && current.author.host === null && options.legacyRaw !== undefined &&
+          current.author.session === options.legacyRaw && mine(current.author.session) &&
+          ![...source.messages.values()].some(({ author }) => author.kind === 'agent' &&
+            author.host !== null && author.host !== 'orca' && mine(author.session))) {
+        return { kind: 'deliver', legacy: true }
+      }
       break
     }
     const parent = current.replyTo === null ? undefined : source.messages.get(current.replyTo)
@@ -163,10 +171,13 @@ export class Courier {
     }
     let row = this.ledger.get(key)
     let verified = false
-    if (row === null) {
+    const priorRejection = row?.state === 'rejected' && row.error === REFUSED.recipient &&
+      row.message === null && row.mailbox === null && row.threadId === command.thread_id && route.legacyRoots?.length ? row : undefined
+    if (row === null || priorRejection) {
       // Nothing is recorded until the source is known: a thread that cannot be read now is read again next time.
       const verdict = await this.verify(inbox, route, command)
       if (verdict === null) return 'deferred'
+      if (priorRejection && (verdict.kind !== 'deliver' || !verdict.legacy)) return 'rejected'
       if (verdict.kind === 'early') {
         await this.ledger.ignore(key, fields)
         return 'ignored'
@@ -180,7 +191,7 @@ export class Courier {
         // A long reply fits in one mail only where this Orca takes the body through standard input.
         const carrier = (await this.orca.takesBodyFile()) ? 'stdin' : 'argv'
         const envelope = buildEnvelope(inbox.key, route.session, command, process.platform, carrier)
-        row = await this.ledger.create(key, fields, envelope)
+        row = await this.ledger.create(key, fields, envelope, priorRejection)
       } catch (error) {
         if (!(error instanceof EnvelopeError)) throw error
         await this.ledger.reject(key, fields, error.message)
@@ -272,7 +283,9 @@ export class Courier {
       throw error
     }
     const roots = route.roots && route.roots.length > 0 ? await Promise.all(route.roots.map(realOrSelf)) : undefined
-    return judgeSource(source, command.id, route.session, { boundary, roots, threadRoot: await realOrSelf(isAbsolute(source.root) ? resolve(source.root) : source.root) })
+    const threadRoot = await realOrSelf(isAbsolute(source.root) ? resolve(source.root) : source.root)
+    const legacyRaw = route.legacyRoots?.includes(threadRoot) ? route.raw : undefined
+    return judgeSource(source, command.id, route.session, { boundary, roots, threadRoot, legacyRaw })
   }
 
   private async reconcile(key: string, row: Delivery, envelope: NonNullable<Awaited<ReturnType<Ledger['envelope']>>>): Promise<Delivery> {
@@ -317,7 +330,7 @@ export class Courier {
       await inbox.acknowledge(route.raw, command.id)
     } catch (error) {
       // The person deleted the reply or its thread meanwhile: nothing is left to acknowledge.
-      if (!(error instanceof InboxRefused) || (error.status !== 404 && error.status !== 422)) throw error
+      if (!(error instanceof InboxRefused) || error.status !== 404) throw error
       await this.ledger.update(key, { state: 'acknowledged', error: `The Inbox no longer holds this reply (${errorText(error)}).` })
       return
     }

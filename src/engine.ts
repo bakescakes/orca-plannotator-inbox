@@ -124,6 +124,7 @@ export type EngineDeps = {
 type RouteState = {
   session: string
   raw: string
+  legacyRoots: string[]
   projectPath: string | null
   /** The chat's own folders (worktree, repository root, the folder its agent runs in): a reply's thread must be in one. */
   roots: string[]
@@ -471,8 +472,10 @@ export class Engine {
     }
     const mine = await real(dataDir)
     const justSent: string[] = []
+    const registered = new Set<string>()
     for (const registration of await readRegistrations(this.deps.sharedDir, this.now())) {
       if (registration.dataDir !== null && (await real(registration.dataDir)) !== mine) continue
+      if (registration.exact && registration.dataDir !== null) registered.add(registration.raw)
       if (this.now() - registration.at < 60_000) justSent.push(registration.session)
       // The launcher knows the chat's own folder, so it wins over the thread list for the same spelling.
       candidates.set(registration.raw, { session: registration.session, raw: registration.raw, projectPath: registration.projectPath, cwd: registration.projectPath })
@@ -486,11 +489,13 @@ export class Engine {
       return { phase: 'ready', headline: HEADLINES.ready, detail: 'No Orca chat has used the Inbox yet. A chat starts listening with its first Inbox message.' }
     }
     let open: Map<string, NativeSession>
+    let inventorySessions: Set<string>
     const repoOf = new Map<string, string>()
     try {
       // Read here rather than through `orca.inventory()` so that each chat's repository is known too.
       const listing = await orca.call(['worktree', 'ps', '--limit', '1000'])
       open = parseInventory(listing)
+      inventorySessions = new Set(open.keys())
       // Orca lists a chat only after its first turn; one the Inbox started was proven by its own tab, so it is reachable now.
       // A chat Orca does list but that was left out above (listed twice) stays out.
       const listed = JSON.stringify(listing)
@@ -520,7 +525,7 @@ export class Engine {
       return { own: realOwn, roots, repoRoot: repoPath !== null && isAbsolute(repoPath) ? await real(resolve(repoPath)) : null }
     }
     const reachable = [...candidates.values()].filter((candidate) => open.has(candidate.session))
-    const served: Array<Candidate & { roots: string[]; repoRoot: string | null }> = []
+    const served: Array<Candidate & { roots: string[]; legacyRoots: string[]; repoRoot: string | null }> = []
     let outside = 0
     for (const candidate of reachable) {
       const { own, roots, repoRoot } = await folders(candidate, open.get(candidate.session)!)
@@ -529,7 +534,8 @@ export class Engine {
         outside += 1
         continue
       }
-      served.push({ ...candidate, roots, repoRoot })
+      const legacyRoots = registered.has(candidate.raw) && inventorySessions.has(candidate.session) ? own : []
+      served.push({ ...candidate, roots, legacyRoots, repoRoot })
     }
     const wanted = served.slice(0, MAX_ROUTES)
     // What each chat waits on the person for: one read of its prompt per wait, never its words. Only
@@ -555,6 +561,7 @@ export class Engine {
         existing.bot = chat.bot
         existing.botHome = chat.bot !== null ? chat.workspacePath : null
         existing.roots = candidate.roots
+        existing.legacyRoots = candidate.legacyRoots
         existing.repoRoot = candidate.repoRoot
         if (existing.blocked !== blocked) {
           // Said at once, not with the next poll: a cleared prompt must not linger in the Inbox.
@@ -571,6 +578,7 @@ export class Engine {
         raw: candidate.raw,
         projectPath: candidate.projectPath ?? chat.workspacePath,
         roots: candidate.roots,
+        legacyRoots: candidate.legacyRoots,
         repoRoot: candidate.repoRoot,
         title: chat.title,
         provider: chat.provider,
@@ -652,7 +660,7 @@ export class Engine {
             // It may have waited here behind a Resume or an Open; a route stopped meanwhile begins no delivery.
             if (signal.aborted) return null
             if (this.deps.gate && !(await this.deps.gate(route.session, { id: command.id, threadId: command.thread_id }).catch(() => false))) return null
-            return courier.deliver(inbox, { session: route.session, raw: route.raw, roots: route.roots }, command)
+            return courier.deliver(inbox, { session: route.session, raw: route.raw, roots: route.roots, legacyRoots: route.legacyRoots }, command)
           }
           const outcome = this.deps.exclusive ? await this.deps.exclusive(route.session, gated) : await gated()
           if (signal.aborted) return

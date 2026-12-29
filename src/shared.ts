@@ -10,7 +10,7 @@
 //   bridge/           Orca's bridge config for Plannotator's Orca mode, and upgrade-state.json
 // Agent configs point here and not into the plugin's own folder because Orca replaces that folder
 // on every plugin update.
-import { chmod, copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requireOrcaNode } from './orca-node'
 import { canonicalSession, isRecord } from './util'
@@ -21,7 +21,7 @@ const OTHER_WORKER_FRESH_MS = 45_000
 const REGISTRATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_REGISTRATIONS = 512
 
-export type Registration = { session: string; raw: string; projectPath: string | null; dataDir: string | null; at: number }
+export type Registration = { session: string; raw: string; projectPath: string | null; dataDir: string | null; at: number; exact: boolean }
 /**
  * `projects`: when replies are limited to chosen project folders, those folders as absolute real
  * paths; absent when every project is served. The launcher reads exactly this field.
@@ -151,12 +151,17 @@ export async function readRegistrations(dir: string, now: number = Date.now()): 
       if (!isRecord(parsed) || !session || `${session}.json` !== name) throw new Error('not a registration')
       const at = typeof parsed.at === 'number' ? parsed.at : info.mtimeMs
       if (now - at > REGISTRATION_MAX_AGE_MS) throw new Error('expired')
+      const privateFile = await lstat(path)
+      const owned = privateFile.isFile() && privateFile.dev === info.dev && privateFile.ino === info.ino && (process.platform === 'win32' ||
+        (privateFile.uid === process.getuid?.() && (privateFile.mode & 0o077) === 0))
       found.push({
         session,
         raw: typeof parsed.raw === 'string' && canonicalSession(parsed.raw) === session ? parsed.raw : session,
         projectPath: typeof parsed.projectPath === 'string' ? parsed.projectPath : null,
         dataDir: typeof parsed.dataDir === 'string' ? parsed.dataDir : null,
-        at
+        at,
+        exact: owned && parsed.v === 1 && typeof parsed.at === 'number' && Number.isFinite(at) && at <= now &&
+          parsed.session === session && typeof parsed.raw === 'string' && canonicalSession(parsed.raw) === session
       })
     } catch {
       await rm(path, { force: true }).catch(() => undefined)

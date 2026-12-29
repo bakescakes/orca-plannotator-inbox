@@ -1,6 +1,6 @@
 // Where a reply came from, checked before it is sent.
 import assert from 'node:assert/strict'
-import { mkdir, symlink } from 'node:fs/promises'
+import { mkdir, realpath, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Courier, MAX_HOPS, REFUSED, judgeSource } from '../src/courier'
@@ -94,6 +94,41 @@ test('the same session id from another host is not this Orca chat', async () => 
   t.thread([agentMessage('msg_question', SESSION, { author: { kind: 'agent', host: 'claude-code', session: SESSION } }), personMessage('msg_1', 'msg_question')])
   assert.equal(await t.courier.deliver(t.inbox, ROUTE, reply('msg_1')), 'rejected')
   t.nothingLeft()
+})
+
+test('a direct hostless post recovers an old rejection only with exact registration, and replays only the acknowledgement', async () => {
+  const t = await setup()
+  const root = await realpath(await tempDir())
+  const legacy = agentMessage('msg_question', SESSION, { author: { kind: 'agent', host: null, session: SESSION } })
+  t.thread([legacy, personMessage('msg_1', 'msg_question')], root)
+  const command = reply('msg_1')
+  assert.equal(await t.courier.deliver(t.inbox, ROUTE, command), 'rejected')
+  t.nothingLeft()
+  const registered = { ...ROUTE, roots: [root], legacyRoots: [root] }
+  const collision = agentMessage('msg_other', SESSION, { author: { kind: 'agent', host: 'codex', session: SESSION } })
+  t.thread([legacy, collision, personMessage('msg_1', 'msg_question')], root)
+  assert.equal(await t.courier.deliver(t.inbox, registered, command), 'rejected')
+  t.nothingLeft()
+  t.thread([legacy, personMessage('msg_1', 'msg_question', { to: { host: 'codex', session: SESSION } })], root)
+  assert.equal(await t.courier.deliver(t.inbox, registered, command), 'rejected')
+  t.nothingLeft()
+  t.thread([legacy, personMessage('msg_1', 'msg_question')], root)
+  assert.equal(await t.courier.deliver(t.inbox, { ...registered, raw: `orca_session_id:${SESSION}` }, command), 'rejected')
+  t.nothingLeft()
+
+  t.inboxFake.state.ackStatus = 422
+  await assert.rejects(() => t.courier.deliver(t.inbox, registered, command))
+  assert.equal(t.ledger.get(t.key('msg_1'))?.state, 'accepted')
+  t.inboxFake.state.ackStatus = 200
+  const ledger = new Ledger(t.store)
+  await ledger.load()
+  const courier = new Courier(new OrcaCli({ command: ['orca'], exec: t.orca.exec, env: {} }), ledger)
+  assert.equal(await courier.deliver(t.inbox, registered, command), 'acknowledged')
+  assert.equal(await courier.deliver(t.inbox, registered, command), 'acknowledged')
+  assert.equal(t.orca.sends().length, 1)
+  assert.equal(ledger.get(t.key('msg_1'))?.state, 'acknowledged')
+  assert.equal(t.inboxFake.state.acknowledged.length, 2)
+  assert.ok(t.inboxFake.state.acknowledged.every(({ session, id }) => session === SESSION && id === 'msg_1'))
 })
 
 test('both spellings of this chat’s id count as this chat', async () => {

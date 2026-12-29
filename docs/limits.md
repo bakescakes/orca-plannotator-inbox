@@ -5,8 +5,9 @@ meet one of these.
 
 - Only native Orca chats on this computer are served. Terminal agents keep Plannotator's own
   integrations, and chats on SSH, WSL or paired hosts are left alone.
-- An agent that sends through the `plannotator` command line instead of the MCP tools is not seen
-  as an Orca chat. The note in the server's instructions tells agents to use the tools.
+- CLI attribution requires the Orca build with `cli-routing`, the matching plugin launcher and a
+  local native chat on macOS or Linux. Windows and stock builds use MCP for verified Orca posts.
+  The Inbox server’s build does not determine which executable the shell runs.
 - A chat is listened for after its first Inbox message through the launcher (or when the Inbox
   already holds a thread it wrote). A reply that arrives while the chat is closed waits in the
   Inbox and is delivered when the chat is open again.

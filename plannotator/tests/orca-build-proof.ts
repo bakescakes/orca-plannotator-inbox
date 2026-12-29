@@ -88,7 +88,7 @@ const { ORCA_BUILD } = await import(pathToFileURL(join(cwd, "packages/server/inb
 const features: string[] = [...ORCA_BUILD.features];
 const omitted: string[] = [...ORCA_BUILD.omitted];
 // The optional groups of the build's edits; those named for a feature carry exactly that feature.
-const FEATURE_GROUPS = ["update-state", "update-detail", "agents", "mark-faces"];
+const FEATURE_GROUPS = ["cli-routing", "update-state", "update-detail", "agents", "mark-faces"];
 const OPTIONAL = [...FEATURE_GROUPS, "projects", "about-card"];
 for (const name of omitted) check(OPTIONAL.includes(name), "the build left out an unknown group: " + name);
 check(features.every((f) => FEATURE_GROUPS.includes(f)) && new Set(features).size === features.length, "the build lists unknown or repeated features: " + JSON.stringify(features));
@@ -98,6 +98,10 @@ check(on("update-state") || !on("update-detail"), "update-detail is in a build w
 const marksOn = on("mark-faces"), updatesOn = on("update-state"), detailOn = on("update-detail");
 const agentsOn = on("agents"), projectsOn = on("projects"), cardOn = on("about-card");
 const source = (path: string) => (existsSync(join(cwd, path)) ? readFileSync(join(cwd, path), "utf8") : "");
+check(existsSync(join(cwd, "apps/hook/server/inbox-orca-cli.ts")) === on("cli-routing"), "CLI identity module disagrees with the cli-routing group");
+check(source("apps/hook/server/inbox-call-command.ts").includes("await orcaCliIdentity(") === on("cli-routing"),
+  "CLI caller proof disagrees with the cli-routing group");
+
 // Without mark-faces, whether this Plannotator takes `mark:<host>` faces is its own: none of the group's lines are in.
 const types = await import(pathToFileURL(join(cwd, "packages/core/inbox-types.ts")).href);
 const nativeMarks = !marksOn && types.isInboxAgentFace("mark:codex") === true;

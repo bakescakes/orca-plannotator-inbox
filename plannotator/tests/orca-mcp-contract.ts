@@ -20,10 +20,10 @@ function same(actual: unknown, expected: unknown): boolean {
   return JSON.stringify(ordered(actual)) === JSON.stringify(ordered(expected));
 }
 // The shim's tool sets, as each reviewed contract has them. The source must match one of them exactly.
-// `resolve-session` (after 0.29.3): the shim fills resolve_message's agent_session, and only when it names moved_to
-// (the thread it names must hold a question that session asked); a plain archive is sent untouched, and never with
-// an author. The plugin's launcher fills the same field with the Orca chat's own session, from the server's
-// tools/list, and leaves a plain archive untouched as the shim does (bin/inbox-mcp.mjs).
+// `resolve-session` (after 0.29.3): the shim originally fills resolve_message's agent_session only when it names moved_to
+// (the thread it names must hold a question that session asked). Newer shims also fill the session for a plain
+// archive to mark whose Done it is. Neither form fills an author. The plugin's launcher still leaves a plain
+// archive untouched for MCP compatibility (bin/inbox-mcp.mjs).
 const CONTRACTS: Record<string, Record<string, string[]>> = {
   "0.29": {
     FILLED_TOOLS: ["send_message", "read_thread", "submit_guide", "card", "steps", "thread_pulls", "routine"],
@@ -254,13 +254,15 @@ try {
     const shimFills = sessionOnly.has(tool) ? {agent_session: native.agent_session} : fields;
     requireContract(same(defaults.params.arguments, {...input, ...shimFills}), tool + " default filling contract changed"); checks++;
   }
-  // resolve_message: a plain archive goes untouched (an older Inbox's strict schema), with or without a session at hand.
+  // Older shims leave a plain archive untouched. Newer shims add only the caller’s session.
   if (resolveSession) {
     const plain = {message_id: "msg_contract"};
     requireContract(schemaFor("resolve_message").safeParse(plain).success, "resolve_message no longer takes a plain archive"); checks++;
     for (const host of [null, {host: "orca", session: native.agent_session, name: native.agent_name}]) {
-      requireContract(same(fillInboxToolArguments(call("resolve_message", plain), native.project_path, "ses_wrong", host, null).params.arguments, plain),
-        "resolve_message's plain archive is no longer sent untouched"); checks++;
+      const args = fillInboxToolArguments(call("resolve_message", plain), native.project_path, "ses_known", host, null).params.arguments;
+      const attributed = {...plain, agent_session: host?.session ?? "ses_known"};
+      requireContract(same(args, plain) || same(args, attributed), "resolve_message's plain archive has unexpected arguments"); checks++;
+      requireContract(schemaFor("resolve_message").safeParse(args).success, "resolve_message's archive arguments do not fit its schema"); checks++;
     }
   }
   // Query scope is not author provenance; retain an explicit cross-project read.

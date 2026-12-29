@@ -34,6 +34,15 @@ PLANNOTATOR_FACES_BIN=/path/to/plannotator orca plugin test .
 ORCA_LIVE_CLI="$(command -v orca)" orca plugin test .
 ```
 
+To verify CLI routing on a Mac, build the candidate for the Plannotator release under test,
+then run this disposable profile test. It runs the checkout’s delivery engine directly against
+a second Orca and a separate Inbox folder.
+
+```sh
+ORCA_INAPP_CLI=/path/to/Orca.app/Contents/Resources/bin/orca \
+PLANNOTATOR_CLI_ROUTING_BIN=/path/to/candidate/orca-plannotator orca plugin test .
+```
+
 Inside a real Orca, without touching yours:
 
 ```sh

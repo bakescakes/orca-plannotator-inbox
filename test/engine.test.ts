@@ -66,6 +66,34 @@ test('a reply for a registered open chat is delivered and acknowledged', async (
   assert.equal((await t.heartbeat()).delivering, false, 'stopping says so')
 })
 
+test('hostless posts require the private registration for this Inbox and an unambiguous native session', async () => {
+  for (const mode of ['exact', 'other Inbox', 'ambiguous'] as const) {
+    const t = await setup({ register: [] })
+    t.orca.state.duplicateInventory = mode === 'ambiguous'
+    const registration = { v: 1, session: SESSION, raw: SESSION, projectPath: '/work/project',
+      dataDir: mode === 'other Inbox' ? join(t.root, 'other-data') : t.dataDir, at: Date.now() }
+    await writeFile(join(t.shared, 'sessions', `${SESSION}.json`), JSON.stringify(registration), { mode: 0o600 })
+    t.engine.start()
+    try {
+      await until(() => t.engine.status().phase === 'ready', 'the Inbox to be ready')
+      t.inbox.state.details.set('thr_1', threadAnswer('thr_1', '/work/project', [
+        agentMessage('msg_asked', SESSION, { author: { kind: 'agent', host: null, session: SESSION } }),
+        personMessage('msg_1', 'msg_asked')
+      ]))
+      t.inbox.state.queue.set(SESSION, [reply('msg_1')])
+      if (mode === 'exact') {
+        await until(() => t.inbox.state.acknowledged.length === 1, 'the acknowledgement for a legacy reply')
+        assert.equal(t.orca.sends().length, 1)
+      } else {
+        assert.deepEqual((await t.engine.refresh()).sessions, [])
+        assert.equal(t.orca.sends().length, 0)
+      }
+    } finally {
+      await t.engine.stop()
+    }
+  }
+})
+
 test('a bot’s chat is listened for and named as the bot’s; chosen projects count its home like any folder', async () => {
   const logs: string[] = []
   const t = await setup({ register: [], deps: () => ({ log: (line: string) => logs.push(line) }) })

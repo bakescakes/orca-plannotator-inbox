@@ -49,6 +49,11 @@ project folder that is not the chat's, is refused with a message that starts `No
 what to change. The launcher keeps a small record of each send under
 `~/.orca-plannotator-inbox/receipts` so a retried call is not posted twice.
 
+On macOS and Linux, the Orca build with `cli-routing` asks that same launcher for one caller proof
+when the shell runs `plannotator inbox call`. Inside a proven native chat, omit `--session` or pass
+that exact chat’s ID. The CLI sets the author to `orca` with the native session ID and refuses
+a conflicting session or project. Outside that path the CLI uses Plannotator’s existing attribution.
+
 ### Delivering
 
 Before a reply is sent to a chat, its thread is read from the Inbox. The reply must be written by
@@ -58,6 +63,13 @@ chat's own folders, and follow a `reply_to` chain that leads to a message this s
 that was addressed to it. A reply that fails is never sent and never marked delivered: it stays in
 the Inbox and the panel lists it under **Not delivered** with the reason.
 
+For older shell posts that recorded a session with no host, a person’s direct reply can still
+reach the chat. The poll must match the post’s exact session spelling, a private registration
+for that Inbox, a unique local native chat and one of its Orca-listed folders. An explicit
+recipient or a conflicting author host takes precedence over this fallback. The worker can
+recheck an earlier recipient rejection under these rules. It records the Orca send before
+acknowledging the Inbox, so a repeated poll or lost acknowledgement cannot send the reply twice.
+
 ### Only these projects
 
 When the setting lists folders, only chats whose worktree or repository is in one of them send as
@@ -66,7 +78,7 @@ folder, so they count only when that folder (or one above it) is listed.
 
 ## Open in Orca links
 
-Each message a proven Orca chat sends ends with an **Open in Orca** link. It points at a listener
+Each message a proven Orca chat sends through MCP ends with an **Open in Orca** link. It points at a listener
 on `127.0.0.1` that the worker runs, and is signed with a key kept in
 `~/.orca-plannotator-inbox/link-key`. A click brings that exact chat tab forward where this Orca
 allows it, and otherwise opens the chat's workspace through Orca's CLI. A chat in a folder
