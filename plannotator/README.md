@@ -1,7 +1,7 @@
 # The Orca build of Plannotator
 
 The Orca plugin can run Plannotator's Inbox as an Orca build: stock Plannotator from its official release tag,
-plus small edits to Plannotator's own files, kept in seven groups (one per feature), and six added files. This
+plus small edits to Plannotator's own files, kept in feature groups alongside added modules. This
 folder holds them, the gates that admit a build, and the build and release scripts CI uses
 (`.github/workflows/orca-build.yml`, and the daily look at upstream's `main` in `orca-build-main.yml`).
 
@@ -85,6 +85,15 @@ The config file must be owner-only JSON:
 - The state file is `{"phase","version","at","detail"}`.
 - On Windows the owner and permission checks on private files are skipped. Symbolic links are still refused.
 
+## Shell posts
+
+The `cli-routing` group lets `plannotator inbox call` use the plugin’s native Orca caller proof
+on macOS and Linux. Roll out the plugin with the updated launcher before using a matching Orca
+build. Shells must invoke that build for the CLI path. Switching the Inbox daemon alone leaves
+an existing stock `plannotator` on PATH. Use the Orca build of Plannotator by its full path if
+the shell resolves a stock binary. Keep both the Inbox store and the plugin’s delivery ledger across
+an update so pending replies retain their delivery history.
+
 ## Groups
 
 Each group is one file of edits, `edits/<group>.json`, with the added files and gates that belong to it. A group
@@ -95,6 +104,7 @@ passed upstream's tests and the remaining gates, and served the shorter `feature
 | Group | Required | Feature | A build without it |
 |---|---|---|---|
 | `orca-mode` | yes | none | Is not an Orca build. This group creates the Orca surface the other groups hook into (the config, `orcaMode()`), wakes the plugin's bridge (Plannotator after 0.29.3 wakes a polling Orca chat itself, in either mode), writes `mcpCommand` on every MCP connect path, and serves `GET /api/inbox/orca`, where the plugin reads `features`. Without it, agents would run Plannotator directly and replies could not come back into Orca chats, and the plugin could not tell the binary from stock. So it cannot be left out: when it no longer fits, nothing is published. |
+| `cli-routing` | no | `cli-routing` | Shell calls use stock CLI attribution. |
 | `update-state` | no | `update-state` | Shows the stock update display. The Orca build is not at the install script's path, so stock Plannotator calls it a copy that cannot update itself and never runs its installer. The plugin's worker still updates the build. |
 | `update-detail` | no, needs `update-state` | `update-detail` | Shows the stock sentence when an update fails. Left out with `update-state`, since the sentence comes from the state that group reads. |
 | `agents` | no | `agents` | Has no agents route. The plugin treats it as an older Orca build: Connect still writes the launcher through `orca-mode`, but cannot list, move or take back entries, and the panel says so. |

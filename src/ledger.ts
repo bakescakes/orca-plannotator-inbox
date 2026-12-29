@@ -117,10 +117,11 @@ export class Ledger {
   }
 
   /** Records a new delivery and its frozen envelope; returns the existing row when there is one. */
-  async create(key: string, fields: { session: string; replyId: string; threadId: string | null; subject: string | null }, envelope: Envelope): Promise<Delivery> {
+  async create(key: string, fields: { session: string; replyId: string; threadId: string | null; subject: string | null }, envelope: Envelope, replace?: Delivery): Promise<Delivery> {
     this.assertLoaded()
     const existing = this.rows.get(key)
-    if (existing) return { ...existing }
+    // Only the courier can requalify an earlier rejection, after proving it never sent.
+    if (existing && (!replace || existing.request !== replace.request || existing.state !== 'rejected')) return { ...existing }
     // The envelope is saved first: a row always has the exact text it will send.
     await this.store.set(this.envelopeKey(key), envelope)
     const row: Delivery = {

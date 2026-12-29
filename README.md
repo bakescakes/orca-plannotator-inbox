@@ -81,8 +81,9 @@ Commands: **Open Inbox**, **Show Status**, **Connect Agents**, **Disconnect Agen
 
 - Only native Orca chats on this computer are served. Terminal agents keep Plannotator's own
   integrations, and chats on SSH, WSL or paired hosts are left alone.
-- An agent that sends through the `plannotator` command line instead of the MCP tools is not seen
-  as an Orca chat.
+- On macOS and Linux, the Orca build’s `plannotator inbox call` can post as a verified Orca chat.
+  The shell must run that build and the plugin must be serving its Inbox. Stock CLI calls keep
+  Plannotator’s own attribution. See [Sending](docs/how-it-works.md#sending).
 - A chat is listened for after its first Inbox message. A reply that arrives while the chat is
   closed waits in the Inbox and is delivered when the chat is open again.
 - In the chat, Orca shows a reply as mail from "an agent" with a "?" icon. The subject says what

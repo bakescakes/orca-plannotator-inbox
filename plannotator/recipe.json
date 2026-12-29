@@ -40,6 +40,13 @@
   },
   "groups": [
     {
+      "name": "cli-routing",
+      "file": "edits/cli-routing.json",
+      "sha256": "eff432826e91fda6c0a84e2f33d12e7afabc62b8ff7d90dbe822a125a96ca32d",
+      "required": false,
+      "features": ["cli-routing"]
+    },
+    {
       "name": "orca-mode",
       "file": "edits/orca-mode.json",
       "sha256": "2d730b548d74df87864d394bf0d275969469a4fc90b1cb2fdcb7f26edc5416b8",
@@ -102,6 +109,12 @@
   ],
   "modules": [
     {
+      "file": "modules/apps/hook/server/inbox-orca-cli.ts",
+      "target": "apps/hook/server/inbox-orca-cli.ts",
+      "sha256": "e32e3ebc9e46e2525e28c7cbc32656d9da44febde776024c529cf5c40b634ed3",
+      "group": "cli-routing"
+    },
+    {
       "file": "modules/packages/inbox/components/OrcaRowAvatar.tsx",
       "target": "packages/inbox/components/OrcaRowAvatar.tsx",
       "sha256": "2adcd0f52d3e69fbcf48c966a56d57441fef82ccfa28c43434fc644a0a33d40d",
@@ -128,7 +141,7 @@
     {
       "file": "modules/packages/server/inbox-orca-build.ts",
       "target": "packages/server/inbox-orca-build.ts",
-      "sha256": "afb4d5e3fac9a870e43f4dcb252b5670105fdc76b65b2e8175cb233378ec4afe",
+      "sha256": "543f5546cd53ae58e68bdc64b8bfc8eca0f8f087cc1fd6f8ab5a487be8360736",
       "generated": "build-info"
     },
     {
@@ -147,7 +160,7 @@
     {
       "file": "tests/orca-mcp-contract.ts",
       "target": "tests/orca-mcp-contract.ts",
-      "sha256": "51aa97d34a05c831905c670903fb9fd72fc2e4baa716d6a9fa7e61e11aab03e0",
+      "sha256": "0009597129f665521931a1e585f7655eaec31fac75d80f67b31a1b0fc5bfc211",
       "run": [
         "{bun}",
         "tests/orca-mcp-contract.ts"
@@ -165,7 +178,7 @@
     {
       "file": "tests/orca-build-proof.ts",
       "target": "tests/orca-build-proof.ts",
-      "sha256": "0a913ec6b14450d01a10cec2f43b8db68b50ad2d0bd41ed210760d04b31ab307",
+      "sha256": "15fc153107af567544fb2b73bbd967b097fabab55e94c338a9a6ede1a7907472",
       "run": [
         "{bun}",
         "tests/orca-build-proof.ts"

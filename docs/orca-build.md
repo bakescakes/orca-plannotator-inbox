@@ -98,6 +98,60 @@ as usual. Its `manifest.json` lists what it serves (`features`) and the groups i
 The panel says in one line what a reduced build lacks, such as per-agent icons. While one is in use, the worker looks every 15 minutes, and
 installs the full build of the same version (`orca.2` after `orca.1`) as soon as it is published.
 
+## Roll out CLI reply routing
+
+Use a published Orca build for the exact Plannotator version on the machine. Check its
+`manifest.json` for `cli-routing`, the recipe tested for release and the matching platform
+asset. Verify that asset’s size, SHA-256 and `--version`, then run the
+[installed-worker test in a disposable profile](development.md)
+with the same plugin source and binary. Keep delivery paused in the live profile until
+someone has approved resuming it, since a matching pending reply may go through at once.
+
+1. Record the active plugin key and its retained source, the stock executable, and the
+   configured Inbox data folder. Keep the Inbox store and all of that key’s Orca plugin
+   storage together across the update. The plugin storage holds the delivery ledger,
+   envelopes and activation boundary. Preserve the shared launcher and registration folder.
+2. In the active plugin’s Settings, turn off **Deliver replies to Orca chats** and
+   **Use the Orca build of Plannotator**. Wait for in-flight deliveries to settle or retain
+   their recorded state for reconciliation. Update the existing plugin key in place. For a
+   folder install, use `orca plugin install /absolute/path/to/approved-plugin`. For a
+   Git install, select the approved version with
+   `orca plugin install bakescakes/orca-plannotator-inbox@<tag>`. If Orca requires approval,
+   use the exact command it returns once the displayed source and access are approved.
+   Verify the same key and both switches before continuing.
+3. Turn on **Use the Orca build of Plannotator**, then use **Check for a New Orca Build** in
+   the panel. The worker can switch a running Inbox to the matched build. Check the
+   panel’s version and build against the verified manifest. Shell posts need the
+   absolute path of that verified Orca build, since the worker keeps stock Plannotator on
+   PATH. Leave delivery paused until the pending-reply reconciliation is approved.
+
+### Pending replies and rollback
+
+For a hostless post, retain the original reply and inspect its exact parent, its session
+spelling, the same Inbox’s registration and the unique live local Orca destination.
+Use the existing receipt and mailbox readback before resuming delivery. Leave ambiguous,
+unregistered, moved or already delivered items where they are. The worker sends only
+the still-owed eligible reply, records acceptance and waits for delivery before
+acknowledging the Inbox. Repeated polls reconcile that same request. Avoid reposting a
+reply, clearing the ledger, or using **Send again** while an older attempt is unresolved.
+
+To roll back, pause delivery and turn off **Use the Orca build of Plannotator**. If the
+new worker is unhealthy, use `orca plugin disable <active-plugin-key>` to stop it while
+preserving its storage. Reinstall the retained plugin source under the same key if the
+launcher or worker needs reverting. If reverting a running Orca build is necessary,
+restart on the known stock executable with the same data folder, after the Orca build
+switch is off and a restart is authorized.
+
+```sh
+env -u PLANNOTATOR_ORCA_MODE -u PLANNOTATOR_ORCA_CONFIG \
+  PLANNOTATOR_DATA_DIR=/absolute/path/to/existing/inbox-data \
+  /absolute/path/to/stock/plannotator inbox restart
+```
+
+Keep the current Inbox and ledger when rolling back code or settings. Restoring older
+copies can discard receipts and offer a reply again. Orca’s uninstall command deletes
+the plugin’s saved storage.
+
 ## Starting agents in Orca
 
 Plannotator starts new agents as Orca chats itself from 0.29.9: choose Orca under **Start new

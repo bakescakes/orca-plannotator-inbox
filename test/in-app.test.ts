@@ -6,6 +6,8 @@
 // Orca itself vouches for, so it is run with the variables Orca really gave that chat's agent: the
 // `claude` on the throwaway PATH notes them down before it runs the real one.
 //
+// PLANNOTATOR_CLI_ROUTING_BIN tests a CLI post. It uses the engine directly unless
+// PLANNOTATOR_CLI_ROUTING_INSTALL=1 selects the installed worker in the disposable profile.
 // With ORCA_INAPP_CLI_BEFORE and/or PLANNOTATOR_E2E_BIN_BEFORE it is also an update test: the
 // older programs run first, then the newer ones take over the same profile and the same Inbox
 // data, with nothing installed or connected again, and a second reply must still arrive.
@@ -22,13 +24,16 @@ import { delimiter, join, sep } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { isRecord } from '../src/util'
-import { launcherPath } from '../src/shared'
-import { chatAgentBatch, chatAgentName, chatAgentScript, callTool, execProgram, findClaude, mcpClient, orcaAppFolder, refusingModel, serveInApp, spawnProgram, systemEnv, tempDir, until, windowsHomeEnv } from './fakes'
+import { installShared, launcherPath } from '../src/shared'
+import { Engine } from '../src/engine'
+import { chatAgentBatch, chatAgentName, chatAgentScript, callTool, execProgram, findClaude, mcpClient, memoryStore, orcaAppFolder, refusingModel, serveInApp, spawnProgram, systemEnv, tempDir, until, windowsHomeEnv } from './fakes'
 import { processesIn, stopProcessesIn } from './own-processes'
 
 const text = (name: string): string => (process.env[name] ?? '').trim()
 const CLI = text('ORCA_INAPP_CLI')
-const BINARY = text('PLANNOTATOR_E2E_BIN')
+const CLI_POST_BINARY = text('PLANNOTATOR_CLI_ROUTING_BIN')
+const DIRECT_ENGINE = Boolean(CLI_POST_BINARY) && text('PLANNOTATOR_CLI_ROUTING_INSTALL') !== '1'
+const BINARY = CLI_POST_BINARY || text('PLANNOTATOR_E2E_BIN')
 const CLI_BEFORE = text('ORCA_INAPP_CLI_BEFORE')
 const BINARY_BEFORE = text('PLANNOTATOR_E2E_BIN_BEFORE')
 /** `bun` or `electron`: the engine Orca is made to run plugins in. Empty: whichever this install gets. */
@@ -38,12 +43,12 @@ const WINDOWS = process.platform === 'win32'
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url))
 /** What Orca gives a native chat's agent, and Connect passes on to the launcher. */
 const CHAT_VARIABLES = ['ORCA_AGENT_SESSION_ID', 'ORCA_STRUCTURED_SESSION', 'ORCA_AGENT_SESSION_SPAWN_TOKEN', 'ORCA_USER_DATA_PATH', 'ORCA_CLI_COMMAND', 'ORCA_TERMINAL_HANDLE']
-const skip = !CLI || !BINARY ? 'set ORCA_INAPP_CLI and PLANNOTATOR_E2E_BIN to run' : !CLAUDE ? 'needs `claude` on PATH' : false
+const skip = CLI_POST_BINARY && process.platform !== 'darwin' ? 'CLI routing profile test runs on macOS' : !CLI || !BINARY ? 'set ORCA_INAPP_CLI and PLANNOTATOR_E2E_BIN to run' : !CLAUDE ? 'needs `claude` on PATH' : false
 
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string; data?: Record<string, unknown> } }
 type Mail = { from_handle?: string; body?: string; delivered_at?: string | null }
 
-test('inside a real Orca: installed from a folder, a chat’s reply is delivered, and again after both programs update', { skip, timeout: 420_000 }, async () => {
+test(CLI_POST_BINARY ? 'a CLI post reaches its exact native Orca chat and records delivery' : 'inside a real Orca: installed from a folder, a chat’s reply is delivered, and again after both programs update', { skip, timeout: 420_000 }, async () => {
   const root = await realpath(await tempDir('orca-plannotator-inapp-'))
   const profile = join(root, 'profile')
   const home = join(profile, 'home')
@@ -115,13 +120,27 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
     serve.stdout.on('data', (chunk: Buffer) => (serveLog += chunk.toString('utf8')))
     serve.stderr.on('data', (chunk: Buffer) => (serveLog += chunk.toString('utf8')))
     let agent: ReturnType<typeof spawn> | null = null
+    let engine: Engine | null = null
     let lastPoll = ''
     let launcherSays = ''
     try {
       await until(() => serveLog.includes('orca_server_ready'), 'the second Orca to start', 90_000)
       const version = ((await orca('status')).result?.runtime as { appVersion?: string } | undefined)?.appVersion
 
-      if (first) {
+      if (DIRECT_ENGINE) {
+        // Run the checkout's delivery engine against the disposable profile without installing a plugin.
+        assert.equal((await orca('repo', 'add', '--path', project, '--kind', 'git')).ok, true)
+        await run(plannotator, ['inbox', '--open'], { env: plannotatorEnv })
+        const app = await realpath(orcaAppFolder(cli))
+        await installShared(shared, join(PLUGIN, 'bin', 'inbox-mcp.mjs'), join(app, 'Contents', 'MacOS', 'Orca'))
+        engine = new Engine({
+          settings: async () => ({ enabled: true, dataDir, orcaCliPath: cli, pictures: false, agentIcons: false }),
+          store: memoryStore(), env, home, sharedDir: shared, profile, tickMs: 1000,
+          log: (line) => { launcherSays += line + '\n' },
+          onStatus: () => {}
+        })
+        engine.start()
+      } else if (first) {
         // Installing asks for approval of exactly these files and this access; grant it, in this profile only.
         const asked = await orca('plugin', 'install', copy)
         assert.equal(asked.error?.code, 'approval_required', JSON.stringify(asked).slice(0, 400))
@@ -137,7 +156,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       const state = async (): Promise<{ at: number; delivering: boolean } | null> => (existsSync(join(shared, 'state.json')) ? JSON.parse(await readFile(join(shared, 'state.json'), 'utf8')) : null)
       await until(async () => { const now = await state(); return now !== null && now.at >= started && now.delivering === true }, 'the installed worker to say it delivers', 60_000)
       const plugins = (await orca('plugin', 'list')).result?.plugins as { pluginKey: string; status: string }[]
-      assert.equal(plugins.find((plugin) => plugin.pluginKey.endsWith('plannotator-inbox'))?.status, 'running')
+      if (!DIRECT_ENGINE) assert.equal(plugins.find((plugin) => plugin.pluginKey.endsWith('plannotator-inbox'))?.status, 'running')
       const launcher = await readFile(launcherPath(shared), 'utf8')
       const app = `${await realpath(orcaAppFolder(cli))}${sep}`
       assert.ok(WINDOWS ? launcher.toLowerCase().includes(app.toLowerCase()) : launcher.includes(app), `the launcher runs this Orca’s own program:\n${launcher}`)
@@ -162,22 +181,39 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       }
       assert.equal(chatEnv.ORCA_AGENT_SESSION_ID, session)
       assert.ok(chatEnv.ORCA_CLI_COMMAND, `Orca names its CLI to a chat: ${Object.keys(chatEnv).join(', ')}`)
-      agent = spawnProgram(launcherPath(shared), [], { cwd: project, env: { ...plannotatorEnv, PLANNOTATOR_BIN: plannotator, ...chatEnv }, stdio: ['pipe', 'pipe', 'pipe'] })
-      agent.stderr?.on('data', (chunk: Buffer) => (launcherSays += chunk.toString('utf8')))
-      const mcp = mcpClient(agent as never)
-      const hello = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'orca-plannotator-inapp', version: '0' } })
-      assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
-      mcp.notify('notifications/initialized')
-      await mcp.request('tools/list')
-      const sent = JSON.stringify(await callTool(mcp, 'send_message', { subject: `In-app trial ${session}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' }))
-      const messageId = /msg_[A-Za-z0-9_]+/.exec(sent)?.[0]
-      assert.ok(messageId, sent)
-      assert.match(sent, /by itself/i)
+      let messageId: string | undefined
+      if (CLI_POST_BINARY) {
+        const cliEnv = { ...plannotatorEnv, ...chatEnv }
+        const posted = await run(plannotator, ['inbox', 'call', '--session', session, 'send_message', JSON.stringify({
+          subject: 'Disposable CLI trial', body: 'Trial question: reply with any word.', idempotency_key: 'sco-1924-cli-roundtrip'
+        })], { cwd: project, env: cliEnv })
+        messageId = JSON.parse(posted).message_id
+        assert.ok(messageId, posted)
+      } else {
+        agent = spawnProgram(launcherPath(shared), [], { cwd: project, env: { ...plannotatorEnv, PLANNOTATOR_BIN: plannotator, ...chatEnv }, stdio: ['pipe', 'pipe', 'pipe'] })
+        agent.stderr?.on('data', (chunk: Buffer) => (launcherSays += chunk.toString('utf8')))
+        const mcp = mcpClient(agent as never)
+        const hello = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'orca-plannotator-inapp', version: '0' } })
+        assert.match(String(hello.instructions), /In this Orca chat you are already connected/)
+        mcp.notify('notifications/initialized')
+        await mcp.request('tools/list')
+        const sent = JSON.stringify(await callTool(mcp, 'send_message', { subject: `In-app trial ${session}`, body: 'Trial question: reply with any word.', agent_host: 'claude-code', agent_name: 'Claude' }))
+        messageId = /msg_[A-Za-z0-9_]+/.exec(sent)?.[0]
+        assert.ok(messageId, sent)
+        assert.match(sent, /by itself/i)
+      }
+      assert.ok(messageId)
 
       // The person answers in the Inbox.
       const registry = JSON.parse(await readFile(join(dataDir, 'inbox', 'inbox.json'), 'utf8')) as { port: number; token: string }
       const origin = `http://127.0.0.1:${registry.port}`
       const health = (await (await fetch(`${origin}/api/inbox/health`)).json()) as { serverSession: string; version: string }
+      if (CLI_POST_BINARY) {
+        const { thread } = await (await fetch(`${origin}/api/inbox/threads/${messageId}`)).json() as { thread: { messages: { id: string; author: { host: string; session: string } }[] } }
+        const post = thread.messages.find((message) => message.id === messageId)
+        assert.equal(post?.author.host, 'orca')
+        assert.equal(post?.author.session, session)
+      }
       const answered = await fetch(`${origin}/api/inbox/messages/${messageId}/reply`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin },
@@ -219,6 +255,17 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
         30_000
       )
 
+      if (CLI_POST_BINARY) {
+        if (engine) {
+          await until(() => engine?.deliveryState(session, replyId) === 'acknowledged', 'the durable delivery record', 30_000)
+        }
+        const { thread } = await (await fetch(`${origin}/api/inbox/threads/${messageId}`)).json() as { thread: { messages: { id: string; delivery?: { host: string; session: string } }[] } }
+        const delivered = thread.messages.find((message) => message.id === replyId)?.delivery
+        assert.equal(delivered?.host, 'orca')
+        assert.equal(delivered?.session, session)
+        return `Orca ${version}, Plannotator ${health.version} (CLI post via ${DIRECT_ENGINE ? "checkout engine" : "installed worker"}, exact chat, Inbox acknowledgement)`
+      }
+
       // The message the chat sent ends with a signed link, and that link opens the chat in this Orca.
       const thread = await (await fetch(`${origin}/api/inbox/threads/${messageId}`)).text()
       const link = /\[Open in Orca\]\((http:\/\/127\.0\.0\.1:(\d+)\/open\/([A-Za-z0-9_.-]+))\)/.exec(thread)
@@ -243,6 +290,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
       process.stderr.write(`the Inbox last answered the test’s poll: ${lastPoll || 'not asked'}\nthe launcher said: ${launcherSays.slice(-2000) || 'nothing'}\nsecond Orca said:\n${serveLog.slice(-12_000)}\nthe plugin logged:\n${logs.slice(0, 3000)}\nchats whose agent started: ${JSON.stringify(seen)}\nthe agent program (${await realpath(CLAUDE!)}) says: ${agentSays.trim() || 'nothing'}\n`)
       throw error
     } finally {
+      await engine?.stop()
       agent?.stdin?.end()
       await run(plannotator, ['inbox', 'stop'], { env: plannotatorEnv })
       const gone = new Promise<void>((resolve) => serve.once('exit', () => resolve()))
@@ -265,7 +313,7 @@ test('inside a real Orca: installed from a folder, a chat’s reply is delivered
     }
   }
 
-  const updating = CLI_BEFORE !== '' || BINARY_BEFORE !== ''
+  const updating = !CLI_POST_BINARY && (CLI_BEFORE !== '' || BINARY_BEFORE !== '')
   const passed: string[] = []
   try {
     if (updating) passed.push(await stage(CLI_BEFORE || CLI, BINARY_BEFORE || BINARY, true))

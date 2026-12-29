@@ -224,6 +224,7 @@ export function fakeOrca(options: { sessions?: string[]; deliverAtOnce?: boolean
     reachable: true,
     mailboxDown: false,
     inventoryShape: 'current' as 'current' | 'renamed',
+    duplicateInventory: false,
     /** The one local worktree every chat is in, and Orca's repositories (`repo list`). */
     worktreePath: '/work/project',
     repoId: 'repo_1' as string | null,
@@ -293,7 +294,7 @@ export function fakeOrca(options: { sessions?: string[]; deliverAtOnce?: boolean
         botHome: true,
         agents: agents.filter((_agent, at) => state.bots.get([...state.sessions][at]!) === bot)
       }))
-      return ok({ worktrees: [local, ...homes, { path: '/remote', hostId: 'ssh-1', agents: [] }], truncated: false })
+      return ok({ worktrees: [local, ...(state.duplicateInventory ? [local] : []), ...homes, { path: '/remote', hostId: 'ssh-1', agents: [] }], truncated: false })
     }
     if (command === 'agent read') {
       if (!state.agentRead) return refuse('invalid_argument', { suggestions: ['list', 'show'] })
