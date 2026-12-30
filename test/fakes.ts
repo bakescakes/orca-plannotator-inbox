@@ -607,7 +607,7 @@ export function mcpClient(child: ChildProcessWithoutNullStreams) {
   }
 }
 
-type WindowProject = { id: string; root: string; picture?: unknown; merged_into?: string }
+type WindowProject = { id: string; root: string; picture?: unknown; look?: { hue: number; glyph?: string }; merged_into?: string }
 
 /**
  * The stock Inbox's window routes for project pictures, as `fetch` sees them, with stock's rules:

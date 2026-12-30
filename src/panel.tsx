@@ -1,13 +1,15 @@
-// The plugin's sidebar panel: what is connected, which chats are listening, and anything that
-// needs a person. No build step: Orca strips the types and compiles the JSX when the panel loads.
+// Open the Inbox in the browser. These disclosures keep Orca-specific alerts and setup at hand.
+// Orca strips the types and compiles the JSX when the panel loads.
 import {
   atom,
   Badge,
+  Box,
   Button,
   Callout,
   Card,
+  Collapsible,
   EmptyState,
-  Heading,
+  Image,
   KeyValue,
   List,
   ListItem,
@@ -27,6 +29,9 @@ type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 const status = atom<Status | null>(null)
 const notice = atom<ActionResult | null>(null)
 const busy = atom(false)
+const alertsOpen = atom(false)
+const settingsOpen = atom(false)
+const diagnosticsOpen = atom(false)
 
 const PHASE_TONE: Record<Phase, Tone> = {
   ready: 'success',
@@ -57,13 +62,21 @@ const LINK_TONE: Record<AgentLink['state'], Tone> = {
   missing: 'neutral'
 }
 
-async function act(run: () => Promise<ActionResult>): Promise<void> {
+function showError(message: string): void {
+  set(notice, { ok: false, message })
+  set(alertsOpen, true)
+}
+
+async function act(run: () => Promise<ActionResult>, quietSuccess = false): Promise<void> {
   if (read(busy)) return
   set(busy, true)
+  set(notice, null)
   try {
-    set(notice, await run())
+    const result = await run()
+    if (!result.ok) showError(result.message)
+    else if (!quietSuccess) set(notice, result)
   } catch (error) {
-    set(notice, { ok: false, message: error instanceof Error ? error.message : 'That did not work.' })
+    showError(error instanceof Error ? error.message : 'That did not work.')
   } finally {
     set(busy, false)
   }
@@ -79,7 +92,7 @@ export function setup(ctx: PanelContext): void {
   void plugin
     .request('status.get', {})
     .then((first) => set(status, first))
-    .catch(() => set(notice, { ok: false, message: 'The plugin’s worker did not answer. Reload the plugin from Orca’s plugin list.' }))
+    .catch(() => showError('The plugin’s worker did not answer. Reload the plugin from Orca’s plugin list.'))
 }
 
 function Agents({ agents }: { agents: readonly AgentLink[] }) {
@@ -163,7 +176,6 @@ function Build({ build, server }: { build: BuildInfo; server: ServerMode | undef
         ) : null}
         {build.waiting ? <Text muted size="xs">{waitingLine(build)}</Text> : null}
         {inUse && build.reduced ? <Text muted size="xs">{reducedLine(build.reduced)}</Text> : null}
-        {!build.updating && build.lastError ? <Callout tone="warning">{build.lastError}</Callout> : null}
         {inUse && build.moving ? (
           <Callout tone="neutral">The Inbox started on standard Plannotator; moving it to the Orca build…</Callout>
         ) : inUse && server === 'stock' ? (
@@ -209,73 +221,75 @@ function AskBuild() {
   )
 }
 
-export default function Panel() {
-  const current = read(status)
-  const message = read(notice)
-  if (current === null) {
-    return (
-      <Stack gap="md">
-        <Heading>Plannotator Inbox</Heading>
-        {message ? <Callout tone="danger">{message.message}</Callout> : <Text muted>Looking…</Text>}
-      </Stack>
-    )
-  }
+function Alerts({ current, error }: { current: Status | null; error?: string }) {
+  const blocked = current?.blocked ?? []
+  const rejected = current?.rejected ?? []
+  const buildError = current?.build?.updating ? null : current?.build?.lastError
+  const statusAlert = current && PHASE_TONE[current.phase] !== 'neutral' && current.phase !== 'ready' && current.detail
+  const replies = blocked.length + rejected.length
+  if (!replies && !error && !buildError && !statusAlert) return null
+  const open = read(alertsOpen)
   return (
-    <Stack gap="md">
-      <Row justify="between" align="center">
-        <Heading>Plannotator Inbox</Heading>
+    <Collapsible
+      title="Alerts"
+      description={replies ? `${replies} ${replies === 1 ? 'reply needs' : 'replies need'} attention` : 'Inbox status needs attention'}
+      open={open}
+      onChange={(next) => set(alertsOpen, next)}
+    >
+      {open ? (
+        <Stack gap="sm">
+          {error ? <Callout tone="warning">{error}</Callout> : null}
+          {statusAlert ? <Callout tone={PHASE_TONE[current.phase]} title={current.headline}>{statusAlert}</Callout> : null}
+          {buildError ? <Callout tone="warning">{buildError}</Callout> : null}
+          {blocked.length > 0 ? (
+            <Card title="Needs you" description="These replies are waiting in the Inbox. You can try sending them again.">
+              <Stack gap="sm">
+                {blocked.map((row) => (
+                  <Stack gap="xs">
+                    <Text weight="medium" truncate>{row.subject ?? 'A reply'}</Text>
+                    {row.bot ? <Text muted size="xs" truncate>To {row.bot}</Text> : null}
+                    <Text muted size="xs">
+                      {row.error ?? 'Not confirmed.'} <RelativeTime at={row.updated} muted />
+                    </Text>
+                    <Row>
+                      <Button size="sm" variant="outline" disabled={read(busy)} onPress={() => act(() => plugin.request('delivery.retry', { key: row.key }))}>
+                        Send again
+                      </Button>
+                    </Row>
+                  </Stack>
+                ))}
+              </Stack>
+            </Card>
+          ) : null}
+          {rejected.length > 0 ? (
+            <Card title="Not delivered" description="These replies are still in the Inbox. Orca could not verify which chat to send them to.">
+              <Stack gap="sm">
+                {rejected.map((row) => (
+                  <Stack gap="xs">
+                    <Text weight="medium" truncate>{row.subject ?? 'A reply'}</Text>
+                    {row.bot ? <Text muted size="xs" truncate>To {row.bot}</Text> : null}
+                    <Text muted size="xs">
+                      {row.error ?? 'Not delivered.'} <RelativeTime at={row.updated} muted />
+                    </Text>
+                  </Stack>
+                ))}
+              </Stack>
+            </Card>
+          ) : null}
+        </Stack>
+      ) : null}
+    </Collapsible>
+  )
+}
+
+function Diagnostics({ current }: { current: Status }) {
+  return (
+    <Stack gap="sm">
+      <Row align="center" gap="sm" wrap>
         <Badge tone={PHASE_TONE[current.phase]}>{current.headline}</Badge>
+        <Button variant="ghost" icon="refresh" onPress={refresh}>Refresh</Button>
       </Row>
-      {current.detail ? (
-        <Callout tone={current.phase === 'ready' ? 'neutral' : PHASE_TONE[current.phase]}>{current.detail}</Callout>
-      ) : null}
-      <Row gap="xs" wrap>
-        <Button icon="open-external" disabled={read(busy)} onPress={() => act(() => plugin.request('inbox.open'))}>
-          Open Inbox
-        </Button>
-        <Button variant="ghost" icon="refresh" onPress={refresh}>
-          Refresh
-        </Button>
-      </Row>
-      {message ? <Callout tone={message.ok ? 'success' : 'warning'}>{message.message}</Callout> : null}
-
-      {current.blocked.length > 0 ? (
-        <Card title="Needs you" description="Orca did not take or did not confirm these replies, and none was sent a second time. They are still in the Inbox.">
-          <Stack gap="sm">
-            {current.blocked.map((row) => (
-              <Stack gap="xs">
-                <Text weight="medium" truncate>{row.subject ?? 'A reply'}</Text>
-                {row.bot ? <Text muted size="xs" truncate>To {row.bot}</Text> : null}
-                <Text muted size="xs">
-                  {row.error ?? 'Not confirmed.'} <RelativeTime at={row.updated} muted />
-                </Text>
-                <Row>
-                  <Button size="sm" variant="outline" disabled={read(busy)} onPress={() => act(() => plugin.request('delivery.retry', { key: row.key }))}>
-                    Send again
-                  </Button>
-                </Row>
-              </Stack>
-            ))}
-          </Stack>
-        </Card>
-      ) : null}
-
-      {(current.rejected ?? []).length > 0 ? (
-        <Card title="Not delivered" description="These replies did not pass the checks that tie a reply to one chat, so no chat was woken. They are still in the Inbox.">
-          <Stack gap="sm">
-            {(current.rejected ?? []).map((row) => (
-              <Stack gap="xs">
-                <Text weight="medium" truncate>{row.subject ?? 'A reply'}</Text>
-                {row.bot ? <Text muted size="xs" truncate>To {row.bot}</Text> : null}
-                <Text muted size="xs">
-                  {row.error ?? 'Not delivered.'} <RelativeTime at={row.updated} muted />
-                </Text>
-              </Stack>
-            ))}
-          </Stack>
-        </Card>
-      ) : null}
-
+      {current.detail ? <Text muted size="xs">{current.detail}</Text> : null}
       <Card title="Chats listening" description="Orca chats on this computer whose Inbox replies arrive by themselves.">
         {current.sessions.length === 0 ? (
           <EmptyState icon="bell" title="No chats yet" description="A chat starts listening with its first Inbox message." />
@@ -292,10 +306,6 @@ export default function Panel() {
         )}
       </Card>
 
-      {current.agents.length > 0 ? <Agents agents={current.agents} /> : null}
-
-      {current.askBuild ? <AskBuild /> : current.build ? <Build build={current.build} server={current.server} /> : null}
-
       <KeyValue
         label="Details"
         items={[
@@ -308,6 +318,53 @@ export default function Panel() {
           { label: 'Not delivered', value: current.counts.rejected ?? 0 }
         ]}
       />
+    </Stack>
+  )
+}
+
+function Settings({ current }: { current: Status }) {
+  const open = read(settingsOpen)
+  const showDiagnostics = read(diagnosticsOpen)
+  return (
+    <Collapsible
+      title="Settings"
+      description={current.askBuild ? 'Orca integration setup' : undefined}
+      open={open}
+      onChange={(next) => set(settingsOpen, next)}
+    >
+      {open ? (
+        <Stack gap="sm">
+          {current.agents.length > 0 ? <Agents agents={current.agents} /> : null}
+          {current.askBuild ? <AskBuild /> : current.build ? <Build build={current.build} server={current.server} /> : null}
+          <Collapsible title="Diagnostics" open={showDiagnostics} onChange={(next) => set(diagnosticsOpen, next)}>
+            {showDiagnostics ? <Diagnostics current={current} /> : null}
+          </Collapsible>
+        </Stack>
+      ) : null}
+    </Collapsible>
+  )
+}
+
+export default function Panel() {
+  const current = read(status)
+  const message = read(notice)
+  return (
+    <Stack gap="sm">
+      <Box direction="row" align="center" gap="sm" padding="sm" radius="md" background="accent">
+        <Image src="assets/plannotator.png" alt="Plannotator" size="sm" fit="contain" />
+        <Button
+          icon="open-external"
+          tone="accent"
+          tooltip="Open Plannotator in your browser"
+          disabled={current === null || read(busy)}
+          onPress={() => act(() => plugin.request('inbox.open'), true)}
+        >
+          Open Inbox
+        </Button>
+      </Box>
+      {message?.ok ? <Text tone="success" size="xs">{message.message}</Text> : null}
+      <Alerts current={current} error={message?.ok === false ? message.message : undefined} />
+      {current ? <Settings current={current} /> : null}
     </Stack>
   )
 }

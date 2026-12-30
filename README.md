@@ -19,17 +19,18 @@ Then, in Orca:
 
 1. Approve the plugin when Orca asks. It runs a worker with your user account's access, stores
    its delivery record in its own plugin storage, and may show a notification.
-2. Open the **Plannotator Inbox** panel in the right sidebar and press **Connect agents**. This
+2. Open the **Plannotator Inbox** panel in the right sidebar, then choose **Settings → Connect agents**. This
    adds one `plannotator-inbox` MCP server to every agent Plannotator supports that is on your
    computer. It is the only time the plugin writes outside its own folders, and **Disconnect**
    puts back what was there. Where the Inbox is off, Connect first has Plannotator turn it on
    with its own `plannotator inbox --open`. See
    [Which agents are connected](docs/how-it-works.md#which-agents-are-connected).
 3. Start a new chat. Connections apply to chats started afterwards.
-4. The panel asks once whether to use the Orca build of Plannotator, which shows each agent's
+4. The panel's **Settings** asks once whether to use the Orca build of Plannotator, which shows each agent's
    icon in the Inbox. Press **Use it** or **Not now**; replies reach your chats either way.
 
-The status bar shows an **Inbox** item; pressing it opens the Inbox window.
+Use **Open Inbox** in the panel or **Inbox** in the status bar to open Plannotator in your
+default browser. **Alerts** in the panel shows replies that need attention and startup issues.
 
 ## What you get
 
@@ -97,7 +98,7 @@ The full list is in [Limits](docs/limits.md).
 
 ## Uninstall
 
-Uninstalling the plugin leaves the launcher folder and the agent entries. Press **Disconnect**
+Uninstalling the plugin leaves the launcher folder and the agent entries. Choose **Settings → Disconnect**
 first, then delete `~/.orca-plannotator-inbox`.
 
 ## License and credits
@@ -105,7 +106,8 @@ first, then delete `~/.orca-plannotator-inbox`.
 MIT; see [LICENSE](LICENSE). This is an independent plugin, not part of Plannotator or Orca.
 [Plannotator](https://github.com/backnotprop/plannotator) (MIT or Apache-2.0) is by backnotprop;
 the text a chat receives with a reply follows Plannotator's own wording, so that its guide stays
-true. [Orca](https://github.com/stablyai/orca) (MIT) is by Stably.
+true. Its launcher icon is the [Plannotator favicon](https://github.com/backnotprop/plannotator/blob/a62ef345c8358648b5b5ca5ef187d60cc0939d20/apps/marketing/public/favicon.png).
+[Orca](https://github.com/stablyai/orca) (MIT) is by Stably.
 
 The Orca build is a modified Plannotator. Plannotator is licensed MIT or Apache-2.0, and each
 build's release carries both license texts (LICENSE-MIT and LICENSE-APACHE).

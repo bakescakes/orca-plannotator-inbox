@@ -393,18 +393,22 @@ export function parseRepoList(result: unknown): OrcaRepo[] {
     throw new OrcaContractError('Orca listed its repositories in an unknown shape.')
   }
   const repos: OrcaRepo[] = []
-  for (const repo of result.repos) {
-    if (!isRecord(repo) || typeof repo.path !== 'string' || repo.path === '') continue
-    const host = repo.executionHostId
-    const local = (repo.connectionId === undefined || repo.connectionId === null) && (host === undefined || host === null || host === 'local')
-    repos.push({
-      path: repo.path,
-      displayName: typeof repo.displayName === 'string' ? repo.displayName.slice(0, 120) : null,
-      repoIcon: repo.repoIcon ?? null,
-      local
-    })
+  for (const item of result.repos) {
+    const repo = parseRepo(item)
+    if (repo) repos.push(repo)
   }
   return repos
+}
+
+function parseRepo(repo: unknown): OrcaRepo | null {
+  if (!isRecord(repo) || typeof repo.path !== 'string' || repo.path === '') return null
+  const local = repo.connectionId == null && (repo.executionHostId == null || repo.executionHostId === 'local')
+  return {
+    path: repo.path,
+    displayName: typeof repo.displayName === 'string' ? repo.displayName.slice(0, 120) : null,
+    repoIcon: repo.repoIcon ?? null,
+    local
+  }
 }
 
 export function parseMail(value: unknown): MailMessage | null {
@@ -560,9 +564,16 @@ export class OrcaCli {
     return { command: [...this.command], env: { ...this.env } }
   }
 
-  /** Orca's repositories with their icons (`repo list`). Read only. */
+  /** Orca's repositories with their icon metadata (`repo list`). Read only. */
   async repoList(): Promise<OrcaRepo[]> {
     return parseRepoList(await this.call(['repo', 'list'], 12_000))
+  }
+
+  /** Orca omits uploaded image bytes from list results. Ask for the exact local repository. */
+  async repoIcon(path: string, timeoutMs: number): Promise<unknown> {
+    const result = await this.call(['repo', 'show', '--repo', `path:${path}`], timeoutMs)
+    const repo = parseRepo(result.repo)
+    return repo?.local && repo.path === path ? repo.repoIcon : null
   }
 
   /**

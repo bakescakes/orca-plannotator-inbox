@@ -20,6 +20,36 @@ const READY: Status = {
   ]
 }
 
+test('the default rail presents the browser launcher and keeps settings collapsed', async () => {
+  let opened = 0
+  const host = mockHost({
+    requests: {
+      'status.get': () => READY,
+      'inbox.open': () => {
+        opened++
+        return opened === 1 ? { ok: true, message: 'Inbox opened.' } : { ok: false, message: 'Could not open the Inbox.' }
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  assert.ok(view.find({ type: 'Image' }))
+  assert.equal(view.valueOf({ type: 'Collapsible', label: 'Settings' }), false)
+  assert.equal(view.findAll({ type: 'Button' }).length, 1)
+  assert.equal(view.find({ text: 'Fix the importer' }), null)
+  assert.equal(view.find({ type: 'Collapsible', label: 'Alerts' }), null)
+
+  await view.press({ type: 'Button', text: 'Open Inbox' })
+  assert.equal(opened, 1)
+  assert.equal(view.find({ text: 'Inbox opened.' }), null)
+  await view.press({ type: 'Button', text: 'Open Inbox' })
+  assert.equal(opened, 2)
+  assert.equal(view.valueOf({ type: 'Collapsible', label: 'Alerts' }), true)
+  assert.ok(view.find({ text: 'Could not open the Inbox.' }))
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
 test('shows what is connected and connects agents on request', async () => {
   let status = READY
   const connected: unknown[] = []
@@ -33,6 +63,8 @@ test('shows what is connected and connects agents on request', async () => {
     }
   })
   const view = await mount(panel, { host })
+  await view.toggle({ type: 'Collapsible', label: 'Settings' })
+  await view.toggle({ type: 'Collapsible', label: 'Diagnostics' })
   assert.ok(view.find({ text: 'Ready' }))
   assert.ok(view.find({ type: 'ListItem', label: 'Fix the importer' }))
   assert.ok(view.find({ text: 'Not connected' }))
@@ -70,6 +102,7 @@ test('lists every agent, one row each, and offers Connect for one Plannotator ru
     }
   })
   const view = await mount(panel, { host })
+  await view.toggle({ type: 'Collapsible', label: 'Settings' })
   for (const text of ['Gemini CLI', 'No replies to Orca', 'Cursor', 'By hand', 'Add the server in Cursor’s MCP settings.', 'Amp', 'Off']) assert.ok(view.find({ text }), text)
   assert.ok(view.find({ text: 'Connect agents' }), 'Gemini CLI can be connected through the launcher')
   await view.press({ text: 'Disconnect' })
@@ -101,6 +134,8 @@ test('a blocked reply can be sent again', async () => {
     }
   })
   const view = await mount(panel, { host })
+  assert.equal(view.find({ text: 'Ship it?' }), null)
+  await view.toggle({ type: 'Collapsible', label: 'Alerts' })
   assert.ok(view.find({ text: 'Ship it?' }))
   await view.press({ text: 'Send again' })
   assert.deepEqual(retried, [{ key: 'k1' }])
@@ -121,6 +156,9 @@ test('a bot’s chat is named as the bot’s, in the chat list and on a reply th
     }
   })
   const view = await mount(panel, { host })
+  await view.toggle({ type: 'Collapsible', label: 'Settings' })
+  await view.toggle({ type: 'Collapsible', label: 'Diagnostics' })
+  await view.toggle({ type: 'Collapsible', label: 'Alerts' })
   const row = view.find({ type: 'ListItem', label: 'Morning digest' })
   assert.equal(row?.props.description, 'Lighthouse Keeper (Claude bot)')
   assert.equal(view.find({ type: 'ListItem', label: 'Fix the importer' })?.props.description, 'claude', 'any other chat keeps its agent')
@@ -136,8 +174,11 @@ test('says why when delivery is not possible', async () => {
     }
   })
   const view = await mount(panel, { host })
-  assert.ok(view.find({ text: 'Plannotator Inbox not found' }))
-  assert.ok(view.find({ text: 'The Plannotator Inbox has not run on this computer yet.' }))
+  await view.toggle({ type: 'Collapsible', label: 'Alerts' })
+  assert.ok(view.find({ type: 'Callout', label: 'Plannotator Inbox not found' }))
+  assert.ok(view.find({ type: 'Callout', text: /The Plannotator Inbox has not run on this computer yet\./ }))
+  await view.toggle({ type: 'Collapsible', label: 'Settings' })
+  await view.toggle({ type: 'Collapsible', label: 'Diagnostics' })
   assert.ok(view.find({ type: 'EmptyState', label: 'No chats yet' }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
@@ -159,6 +200,7 @@ test('a release with no Orca build yet is a wait, a real failure is a warning, a
   let status: Status = { ...READY, build, server: 'orca' }
   const host = mockHost({ requests: { 'status.get': () => status } })
   const view = await mount(panel, { host })
+  await view.toggle({ type: 'Collapsible', label: 'Settings' })
   const waiting = 'Plannotator 0.28.67 is out. Its Orca build is not published yet; the Orca build of 0.28.66 stays in use and updates by itself when it is.'
   assert.ok(view.find({ text: waiting }))
   assert.ok(view.find({ text: 'Installed' }))
@@ -177,6 +219,7 @@ test('a release with no Orca build yet is a wait, a real failure is a warning, a
   // A real failure is still one.
   const failure = 'The download does not match the checksum the release lists, so it was not used. The Orca build of Plannotator 0.28.66 stays in use.'
   await view.post('status.changed', { ...status, build: { ...build, waiting: null, lastError: failure } })
+  await view.toggle({ type: 'Collapsible', label: 'Alerts' })
   assert.ok(view.find({ type: 'Callout', text: failure }) ?? view.find({ text: failure }))
   assert.equal(view.find({ text: waiting }), null)
 

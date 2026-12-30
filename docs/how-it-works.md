@@ -10,7 +10,7 @@ links, pictures and icons, bots, waiting chats, and how agents are connected and
 | Worker | `src/worker.ts`, `src/engine.ts` | Finds the Orca chats that use the Inbox, holds one reply poll per open chat, hands each reply to the courier. |
 | Courier | `src/courier.ts`, `src/ledger.ts` | Delivers one reply to one chat through `orca orchestration send`, exactly once as far as both sides can prove. |
 | Launcher | `~/.orca-plannotator-inbox/inbox-mcp` | What agents run as their `plannotator-inbox` MCP server: Plannotator's own `plannotator inbox mcp`, with the Orca chat filled in as the author. |
-| Panel | `src/panel.tsx` | Status, the chats that are listening, agent connections, and replies that need you. |
+| Panel | `src/panel.tsx` | Opens the browser Inbox. **Alerts** shows replies that need attention. **Settings** holds agent connections, Orca build controls, and diagnostics. |
 | Connect | `src/connect.ts` | **Connect agents**: its own writer for Claude Code, Codex and OpenCode, and Plannotator's connector for every other agent. |
 | Links | `src/navigation.ts`, `bin/reveal.cjs` | Ends each message an Orca chat sends with an **Open in Orca** link that brings that chat forward. |
 | Pictures | `src/presentation.ts` | Gives an Inbox project the icon of its Orca repository. |
@@ -92,12 +92,12 @@ on this computer and only while Orca runs. Switch them off in Settings.
 
 ## Project pictures
 
-Once a minute the worker gives each Inbox project the icon of the Orca repository at the same
-folder: the same picture Orca shows. An emoji or an image you uploaded to Orca is used as it is;
-an image Orca shows from the web (the repository owner's GitHub picture, or a website's icon from
-Google's favicon service) is downloaded over https from GitHub or Google only (at most 512 KB,
-checked to be a real image) and downloaded again once an hour, so a new GitHub picture follows. It only fills an empty picture or replaces one it set itself, so a picture
-you choose in the Inbox stays.
+Once a minute the worker gives each Inbox project the icon of the local Orca repository at the
+same folder. This applies to existing projects and new ones. If Orca's repository list includes an
+upload label without the image, the worker reads the image from that repository's details. It uses
+Orca's emoji and uploaded images directly. It checks and downloads web images from GitHub or
+Google only, up to 512 KB, and refreshes them once an hour. The worker fills an empty project
+picture or updates one it set. A picture or icon you choose in the Inbox stays.
 
 ## Agent icons
 

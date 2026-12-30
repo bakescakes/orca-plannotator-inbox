@@ -34,11 +34,17 @@ function setup() {
     /** What each web image downloads as (an Error throws); every download asked for, in order. */
     images: new Map<string, FetchedImage | Error>(),
     downloads: [] as string[],
+    detailedIcons: new Map<string, unknown>(),
+    detailReads: [] as string[],
     sync: null as unknown as PresentationSync,
     restart: () => {
       t.sync = new PresentationSync({
         inbox,
         repos: async () => t.repos,
+        repoIcon: async (path) => {
+          t.detailReads.push(path)
+          return t.detailedIcons.get(path) ?? null
+        },
         store,
         clock: () => t.now,
         realpath: async (path) => t.realpaths.get(path) ?? path,
@@ -88,6 +94,51 @@ test('a picture this plugin set follows a new Orca icon', async () => {
   assert.equal(await t.outcome(), 'set')
   assert.equal(t.win.writes().length, 2)
   assert.deepEqual(Buffer.from(t.win.state.uploads.get('prj_test')!), PNG)
+})
+
+test('an uploaded icon omitted from repo list is read from the exact repository', async () => {
+  const t = setup()
+  t.repos[0]!.repoIcon = { type: 'image', source: 'upload', label: 'Project picture' }
+  t.detailedIcons.set('/project', png())
+  assert.equal(await t.outcome(), 'set')
+  assert.deepEqual(t.detailReads, ['/project'])
+  assert.deepEqual(Buffer.from(t.win.state.uploads.get('prj_test')!), PNG)
+
+  const bytes = Buffer.concat([PNG, Buffer.from([1])])
+  t.detailedIcons.set('/project', png(bytes))
+  assert.equal(await t.outcome(), 'set')
+  assert.deepEqual(Buffer.from(t.win.state.uploads.get('prj_test')!), bytes)
+
+  t.win.state.projects.get('prj_test')!.picture = 5000
+  assert.equal(await t.outcome(), 'override')
+  assert.deepEqual(t.detailReads, ['/project', '/project'])
+})
+
+test('orca repo show reads upload bytes and refuses another or remote repository', async () => {
+  const calls: string[][] = []
+  let repo: Record<string, unknown> = { path: '/project', repoIcon: png() }
+  const orca = new OrcaCli({
+    command: ['orca'],
+    exec: async (_file, args) => {
+      calls.push(args)
+      return { code: 0, stdout: JSON.stringify({ ok: true, result: { repo } }), stderr: '' }
+    }
+  })
+  assert.deepEqual(await orca.repoIcon('/project', 1000), png())
+  assert.deepEqual(calls[0], ['repo', 'show', '--repo', 'path:/project', '--environment', 'local', '--json'])
+  repo = { ...repo, path: '/other' }
+  assert.equal(await orca.repoIcon('/project', 1000), null)
+  repo = { ...repo, path: '/project', connectionId: 'ssh' }
+  assert.equal(await orca.repoIcon('/project', 1000), null)
+})
+
+test('a custom Inbox glyph prevents inheriting the Orca upload', async () => {
+  const t = setup()
+  t.win.addProject('prj_test', '/project', { look: { hue: 3, glyph: 'folder' } })
+  t.repos[0]!.repoIcon = { type: 'image', source: 'upload' }
+  assert.equal(await t.outcome(), 'override')
+  assert.deepEqual(t.detailReads, [])
+  assert.deepEqual(t.win.writes(), [])
 })
 
 // test_initial_project_custom_picture_preserved

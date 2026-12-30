@@ -142,14 +142,20 @@ const MAX_PICTURE_READ = 1024 * 1024
  * One project as the window lists it. `picture` is stock's marker for a set picture (when it was
  * set, in ms) and is left for the caller to judge; `mergedInto` names a project it was combined into.
  */
-export type InboxProjectRow = { id: string; root: string; picture: unknown; mergedInto: string | null }
+export type InboxProjectRow = { id: string; root: string; picture: unknown; hasLook: boolean; mergedInto: string | null }
 export type InboxProjects = { serverSession: string; projects: InboxProjectRow[] }
 
 export function parseProjectRow(value: unknown): InboxProjectRow | null {
   if (!isRecord(value)) return null
   const { id, root } = value
   if (typeof id !== 'string' || !PROJECT_ID.test(id) || typeof root !== 'string' || root === '') return null
-  return { id, root, picture: value.picture, mergedInto: typeof value.merged_into === 'string' ? value.merged_into : null }
+  return {
+    id,
+    root,
+    picture: value.picture,
+    hasLook: value.look != null,
+    mergedInto: typeof value.merged_into === 'string' ? value.merged_into : null
+  }
 }
 
 /**

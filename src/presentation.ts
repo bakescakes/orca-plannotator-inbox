@@ -68,6 +68,8 @@ export type PresentationDeps = {
   inbox: PresentationInbox
   /** Orca's repositories (`OrcaCli.repoList`). */
   repos: () => Promise<OrcaRepo[]>
+  /** Uploaded images may be absent from repo list and available only from repo show. */
+  repoIcon?: (path: string, timeoutMs: number) => Promise<unknown>
   /** Durable storage for what this plugin set (the plugin's own Orca storage). */
   store: KeyValue
   clock?: () => number
@@ -455,7 +457,7 @@ export class PresentationSync {
           entry.outcome = 'skipped:combined'
           continue
         }
-        entry.outcome = await this.project(project, root, repo.repoIcon)
+        entry.outcome = await this.project(project, root, repo)
       } catch (error) {
         entry.outcome = error instanceof OutOfTime ? 'skipped:deferred' : 'unavailable'
       }
@@ -482,11 +484,16 @@ export class PresentationSync {
     await this.deps.store.set(PresentationSync.storeKey(this.deps.inbox.key), state as unknown as Json)
   }
 
-  private async project(current: InboxProjectRow, root: string, icon: unknown): Promise<Outcome> {
+  private async project(current: InboxProjectRow, root: string, repo: OrcaRepo): Promise<Outcome> {
     const { inbox } = this.deps
     const id = current.id
     const record = this.state!.projects[id] ?? null
     if (record?.status === 'override') return 'override'
+    // Plannotator can also store a manually chosen icon or colour without uploading a picture.
+    if (current.hasLook) {
+      await this.put(id, { status: 'override', root })
+      return 'override'
+    }
     const marker = markerOf(current)
     if (record?.status === 'pending') return this.settle(id, record, root, current, marker)
 
@@ -501,14 +508,14 @@ export class PresentationSync {
       await this.put(id, { status: 'override', root })
       return 'override'
     }
-    const wanted = await this.wanted(icon)
+    const wanted = await this.wanted(repo)
     if (!wanted.ok) return `skipped:${wanted.reason}`
     if (record !== null && record.digest === wanted.picture.digest) return 'unchanged'
 
     // Read again just before the write: stock offers no compare-and-set.
     const fresh = await inbox.projectList(this.timeout())
     const again = fresh.projects.find((project) => project.id === id)
-    if (!again || again.root !== root || again.mergedInto !== null || markerOf(again) !== marker) return 'skipped:changed'
+    if (!again || again.root !== root || again.mergedInto !== null || again.hasLook || markerOf(again) !== marker) return 'skipped:changed'
     const timeoutMs = this.timeout()
     await this.put(id, {
       status: 'pending',
@@ -535,7 +542,11 @@ export class PresentationSync {
   }
 
   /** The picture for an icon, downloading an https image when the last download is not fresh. */
-  private async wanted(icon: unknown): Promise<PictureResult> {
+  private async wanted(repo: OrcaRepo): Promise<PictureResult> {
+    let icon = repo.repoIcon
+    if (this.deps.repoIcon && isRecord(icon) && icon.type === 'image' && icon.source === 'upload' && !icon.src) {
+      icon = await this.deps.repoIcon(repo.path, this.timeout())
+    }
     const inline = picture(icon)
     if (inline.ok || inline.reason !== 'remote-image') return inline
     const src = (icon as { src: string }).src

@@ -385,7 +385,14 @@ export class Engine {
     const orca = this.orca
     if (!inbox || !orca) return
     if (!this.pictures || this.pictures.inbox !== inbox || this.pictures.orca !== orca) {
-      this.pictures = { sync: new PresentationSync({ inbox, repos: () => orca.repoList(), store: this.deps.store, clock: this.now }), inbox, orca, at: 0 }
+      const sync = new PresentationSync({
+        inbox,
+        repos: () => orca.repoList(),
+        repoIcon: (path, timeoutMs) => orca.repoIcon(path, timeoutMs),
+        store: this.deps.store,
+        clock: this.now
+      })
+      this.pictures = { sync, inbox, orca, at: 0 }
     }
     const pictures = this.pictures
     if (this.now() - pictures.at < PICTURES_EVERY_MS) return
