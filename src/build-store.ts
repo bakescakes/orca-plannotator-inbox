@@ -404,13 +404,14 @@ export async function pluginVersion(manifest: string = fileURLToPath(new URL('..
 
 /**
  * Puts the updater, its launcher and the plugin's version next to the MCP launcher. Safe to repeat.
- * Returns the `upgradeCommand` for Orca's bridge config.
+ * The worker's direct command and the bridge launcher use the same resolved interpreter.
  */
 export async function installUpdater(
   dir: string,
   options: { source?: string; pluginVersion: string | null; node?: string; platform?: NodeJS.Platform; env?: Env }
-): Promise<string[]> {
+): Promise<{ workerCommand: [string, string]; bridgeCommand: string[] }> {
   const platform = options.platform ?? process.platform
+  const node = options.node ?? requireOrcaNode()
   const source = options.source ?? fileURLToPath(new URL('../bin/plannotator-update.mjs', import.meta.url))
   const paths = storePaths(dir)
   await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -418,7 +419,7 @@ export async function installUpdater(
   await copyFile(source, temporary)
   await rename(temporary, paths.updater)
   const launcher = join(dir, updaterLauncherName(platform))
-  const script = updaterLauncherScript(dir, options.node ?? requireOrcaNode(), platform)
+  const script = updaterLauncherScript(dir, node, platform)
   if ((await readFile(launcher, 'utf8').catch(() => null)) !== script) {
     const next = `${launcher}.${process.pid}.tmp`
     await writeFile(next, script, { mode: 0o755 })
@@ -426,14 +427,16 @@ export async function installUpdater(
   }
   if (platform !== 'win32') await chmod(launcher, 0o755)
   await writePrivateJson(paths.installed, { v: 1, pluginVersion: options.pluginVersion })
-  return upgradeCommand(dir, platform, options.env)
+  return { workerCommand: [node, paths.updater], bridgeCommand: upgradeCommand(dir, platform, options.env) }
 }
 
 export type BuildStoreDeps = {
   sharedDir: string
   env: Env
   home: string
-  /** Runs the installed updater with these arguments. Default: Orca's own binary in Node mode. */
+  /** The same interpreter and script that were installed in the bridge launcher. */
+  updaterCommand?: [string, string]
+  /** Replaces the installed updater for tests. */
   runUpdater?: (args: string[]) => Promise<UpdaterResult>
   fetch?: typeof fetch
   now?: () => number
@@ -610,13 +613,15 @@ export class BuildStore {
   }
 
   private defaultRunner(): (args: string[]) => Promise<UpdaterResult> {
-    const { sharedDir, env } = this.deps
-    return (args) =>
-      new Promise((done) => {
+    const { sharedDir, env, updaterCommand } = this.deps
+    return (args) => {
+      if (!updaterCommand) throw new Error('The updater was not installed')
+      const [node, script] = updaterCommand
+      return new Promise((done) => {
         const childEnv: Env = { ...env, ELECTRON_RUN_AS_NODE: '1', ORCA_PLANNOTATOR_HOME: sharedDir }
         execFile(
-          requireOrcaNode(),
-          [storePaths(sharedDir).updater, ...args],
+          node,
+          [script, ...args],
           { env: childEnv as NodeJS.ProcessEnv, timeout: UPDATER_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, cwd: sharedDir },
           (error, stdout) => {
             const last = String(stdout ?? '').trim().split('\n').pop() ?? ''
@@ -630,6 +635,7 @@ export class BuildStore {
           }
         )
       })
+    }
   }
 
   /** Whether the Inbox of `dataDir` runs, and in Orca mode (`GET /api/inbox/orca` answers with mode "orca"). */
