@@ -19,6 +19,8 @@ test('in the Bun engine the program is the Electron one of the same Orca', () =>
   const helper = `${mac}/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper`
   const bundled = { bun: true, env: {}, execPath: `${mac}/Resources/runtime/bun-aot/orca-runtime`, platform: 'darwin' as const }
   assert.equal(orcaNode({ ...bundled, exists: only(helper, `${mac}/MacOS/Orca`) }), helper)
+  const { bun, ...withoutBunMetadata } = bundled
+  assert.equal(orcaNode({ ...withoutBunMetadata, exists: only(helper) }), helper)
   assert.equal(orcaNode({ ...bundled, exists: only(`${mac}/MacOS/Orca`) }), `${mac}/MacOS/Orca`)
   assert.equal(orcaNode({ ...bundled, exists: () => false }), null, 'never the engine itself')
 
@@ -29,6 +31,7 @@ test('in the Bun engine the program is the Electron one of the same Orca', () =>
   const windows = { bun: true, execPath: 'C:\\Users\\a b\\AppData\\Roaming\\orca\\runtime\\bun-aot\\1.4.319\\orca-runtime.exe', platform: 'win32' as const, exists: only('C:\\Orca\\Orca.exe') }
   assert.equal(orcaNode({ ...windows, env: { ORCA_APP_RESOURCES_PATH: 'C:\\Orca\\resources' } }), 'C:\\Orca\\Orca.exe')
   assert.equal(orcaNode({ ...windows, env: {} }), null)
+  assert.equal(orcaNode({ execPath: windows.execPath, platform: 'win32', exists: windows.exists, env: {} }), null)
   assert.equal(engineResources({ ...windows, env: { ORCA_APP_RESOURCES_PATH: 'resources' } }), null, 'a relative folder is not taken')
 })
 

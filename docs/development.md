@@ -50,6 +50,16 @@ this Mac after checking its manifest, SHA-256 and version. The test reads the or
 post’s author, the exact chat’s mailbox and the saved Inbox delivery receipt, then closes
 the disposable programs. The default profile and Inbox are outside the test.
 
+For a desktop updater check, start Orca with a separate profile and home, and put
+stock Plannotator on that profile’s PATH. Install the candidate from GitHub by
+its full commit and grant the native package consent for that install. In the
+installed Plannotator Inbox panel, press **Use it**, then **Check for a new
+build** after the download completes. Compare the running Inbox binary to the
+published manifest for the stock version, including its checksum and
+`cli-routing` feature. In Bun mode the worker log identifies the Orca program
+selected to run scripts. The panel and the Inbox’s own updater launcher use
+that same interpreter in Node mode.
+
 Inside a real Orca, without touching yours:
 
 ```sh

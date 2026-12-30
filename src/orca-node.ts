@@ -16,8 +16,10 @@ export type OrcaNodeOptions = {
   exists?: (path: string) => boolean
 }
 
-export function inBunEngine(): boolean {
-  return 'bun' in process.versions
+export function inBunEngine(execPath: string = process.execPath): boolean {
+  // The compiled runtime cannot execute scripts even if its host exposes Node-compatible metadata.
+  const name = win32.basename(execPath).toLowerCase()
+  return 'bun' in process.versions || name === 'orca-runtime' || name === 'orca-runtime.exe'
 }
 
 /** Orca's resources folder as the Bun engine knows it, or null. Orca names it; the bundled engine also sits inside it. */
@@ -34,7 +36,7 @@ export function engineResources(options: OrcaNodeOptions = {}): string | null {
 /** The binary that runs a script with `ELECTRON_RUN_AS_NODE=1`, or null when this Orca's cannot be found. */
 export function orcaNode(options: OrcaNodeOptions = {}): string | null {
   const execPath = options.execPath ?? process.execPath
-  if (!(options.bun ?? inBunEngine())) return execPath
+  if (!(options.bun ?? inBunEngine(execPath))) return execPath
   const platform = options.platform ?? process.platform
   const path = platform === 'win32' ? win32 : posix
   const resources = engineResources(options)

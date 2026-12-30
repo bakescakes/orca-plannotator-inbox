@@ -38,11 +38,12 @@ test('the updater and its launcher are installed beside the MCP launcher', async
   const b = await box()
   const source = join(b.root, 'updater.mjs')
   await writeFile(source, '// updater\n')
-  const command = await installUpdater(b.shared, { source, pluginVersion: '0.2.0', node: '/opt/Orca/orca' })
+  const { bridgeCommand, workerCommand } = await installUpdater(b.shared, { source, pluginVersion: '0.2.0', node: '/opt/Orca/orca' })
+  assert.deepEqual(workerCommand, ['/opt/Orca/orca', storePaths(b.shared).updater])
   assert.equal(await readFile(join(b.shared, 'plannotator-update.mjs'), 'utf8'), '// updater\n')
   assert.deepEqual(JSON.parse(await readFile(join(b.shared, 'plannotator-update.json'), 'utf8')), { v: 1, pluginVersion: '0.2.0' })
   if (POSIX) {
-    assert.deepEqual(command, [join(b.shared, 'plannotator-update')])
+    assert.deepEqual(bridgeCommand, [join(b.shared, 'plannotator-update')])
     const script = await readFile(join(b.shared, 'plannotator-update'), 'utf8')
     assert.match(script, /^#!\/bin\/sh\n/)
     assert.ok(script.includes(`ELECTRON_RUN_AS_NODE=1 exec '/opt/Orca/orca' '${join(b.shared, 'plannotator-update.mjs')}' "$@"`))
@@ -294,14 +295,29 @@ test('a Plannotator that changed is followed at once; the first look only notes 
 
 test('the real updater runs from the shared folder and its outcome is kept', async () => {
   const b = await box()
-  await installUpdater(b.shared, { pluginVersion: '0.2.0' })
+  const { workerCommand } = await installUpdater(b.shared, { pluginVersion: '0.2.0' })
   // A release server that is not there: the updater fails in one sentence and nothing changes.
   // No Plannotator on this PATH or in this home (the updater reads HOME itself): it must never find the one installed on the computer running the test.
-  const store = new BuildStore({ sharedDir: b.shared, env: { ...process.env, PATH: join(b.root, 'nowhere'), HOME: b.root, USERPROFILE: b.root, LOCALAPPDATA: undefined, PLANNOTATOR_BIN: undefined, ORCA_PLANNOTATOR_RELEASES: 'http://127.0.0.1:9/none', ELECTRON_RUN_AS_NODE: undefined }, home: b.root })
+  const store = new BuildStore({ sharedDir: b.shared, updaterCommand: workerCommand, env: { ...process.env, PATH: join(b.root, 'nowhere'), HOME: b.root, USERPROFILE: b.root, LOCALAPPDATA: undefined, PLANNOTATOR_BIN: undefined, ORCA_PLANNOTATOR_RELEASES: 'http://127.0.0.1:9/none', ELECTRON_RUN_AS_NODE: undefined }, home: b.root })
   const status = await store.ensure()
   assert.equal(status.mode, 'stock')
   assert.match(status.lastError ?? '', /could not be downloaded.*[Ss]tock Plannotator stays in use/)
   assert.equal((await store.restartInbox()).message, 'No Orca build of Plannotator is installed yet, so the Inbox stays as it is.')
+})
+
+test('a forced panel check uses the installed interpreter with Node mode and the original arguments', { skip: !POSIX }, async () => {
+  const b = await box()
+  const node = join(b.root, 'Orca Helper')
+  // A stand-in distinct from the worker executable that only answers for the installed script.
+  await writeFile(node, `#!/bin/sh
+test "$ELECTRON_RUN_AS_NODE" = 1 && test "$1" = "$ORCA_PLANNOTATOR_HOME/plannotator-update.mjs" && test "$2" = --again || exit 1
+printf '%s\\n' '{"ok":true,"detail":"ran installed interpreter","latest":{"version":"0.28.66","build":"orca.1"}}'
+`, { mode: 0o700 })
+  const { workerCommand } = await installUpdater(b.shared, { pluginVersion: '0.2.0', node })
+  const store = new BuildStore({ sharedDir: b.shared, updaterCommand: workerCommand, env: { PATH: '/usr/bin:/bin' }, home: b.root })
+  const status = await store.ensure({ force: true })
+  assert.equal(status.lastError, null)
+  assert.deepEqual(status.latestKnown, { version: '0.28.66', build: 'orca.1' })
 })
 
 test('Open Inbox starts the build in Orca mode only when the launcher would', { skip: POSIX ? false : 'POSIX file modes' }, async () => {

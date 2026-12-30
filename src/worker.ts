@@ -240,16 +240,18 @@ export async function start(orca: OrcaWorkerApi, overrides: Partial<Runtime> = {
   }
 
   // The Orca build of Plannotator: this plugin downloads it, checks it and keeps it up to date.
-  let upgradeCommand: string[] | null = null
+  let updater: Awaited<ReturnType<typeof installUpdater>> | undefined
   try {
-    upgradeCommand = await installUpdater(runtime.sharedDir, { pluginVersion: await pluginVersion(), env: runtime.env })
+    updater = await installUpdater(runtime.sharedDir, { pluginVersion: await pluginVersion(), env: runtime.env })
   } catch (error) {
     orca.log(`updater not installed: ${errorText(error)}`)
   }
+  const upgradeCommand = updater?.bridgeCommand ?? null
   const builds = new BuildStore({
     sharedDir: runtime.sharedDir,
     env: runtime.env,
     home: runtime.home,
+    updaterCommand: updater?.workerCommand,
     log: (message) => orca.log(message),
     fetch: runtime.engine.fetch,
     ...runtime.builds
