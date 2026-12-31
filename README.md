@@ -85,7 +85,8 @@ Commands: **Open Inbox**, **Show Status**, **Connect Agents**, **Disconnect Agen
   The shell must run that build and the plugin must be serving its Inbox. Stock CLI calls keep
   Plannotator’s own attribution. See [Sending](docs/how-it-works.md#sending).
 - A chat is listened for after its first Inbox message. A reply that arrives while the chat is
-  closed waits in the Inbox and is delivered when the chat is open again.
+  closed waits in the Inbox. A verified reply can reopen an exact retained bot chat. Other
+  chats receive their waiting replies when they are open again.
 - In the chat, Orca shows a reply as mail from "an agent" with a "?" icon. The subject says what
   arrived, such as `Inbox reply: <thread name>`.
 - Between a Plannotator release and its Orca build (minutes to hours), and sometimes after a

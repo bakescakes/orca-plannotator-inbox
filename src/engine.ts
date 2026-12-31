@@ -1,7 +1,7 @@
 // Keeps the right Orca chats listening for their Inbox replies.
 //
 // Every few seconds: find the Orca chats that use this Inbox (the launcher's registrations, plus
-// chats that wrote before), keep only the ones Orca lists as open native chats on this computer,
+// chats that wrote before), keep open native chats and exact retained bot chats on this computer,
 // and hold one reply poll per chat. Each reply goes through the courier. Polling is also what
 // tells the Inbox a session is connected, so a chat is polled only while every part needed to
 // deliver to it works; otherwise replies simply wait in the Inbox.
@@ -12,7 +12,7 @@ import { BotAvatars, orcaAssetFolders } from './bot-avatars'
 import { FaceSync } from './faces'
 import { InboxClient, InboxContractError, InboxUnavailable, POLL_WAIT_MS, type BlockedKind, type ThreadAuthor } from './inbox'
 import { Activation, Ledger, type KeyValue } from './ledger'
-import { OrcaCli, PromptKinds, locateOrcaCli, parseInventory, type Exec, type NativeSession } from './orca-cli'
+import { OrcaCli, PromptKinds, homeBot, locateOrcaCli, parseInventory, type Exec, type NativeSession } from './orca-cli'
 import { resolveDataDir, type Env } from './paths'
 import { PresentationSync } from './presentation'
 import type { BlockedDelivery, Phase, RejectedDelivery, SessionStatus } from './protocol'
@@ -136,6 +136,8 @@ type RouteState = {
   bot: string | null
   /** That bot's home folder, as `worktree ps` lists it; null for any other chat. */
   botHome: string | null
+  /** The exact bot chat is retained but has to reopen before taking new mail. */
+  closedBot?: string
   busy: boolean
   /** What the chat waits on the person for, as last told to the Inbox; null when nothing. */
   blocked: BlockedKind | null
@@ -148,6 +150,7 @@ type RouteState = {
   stop: AbortController
 }
 type Look = { phase: Phase; headline: string; detail: string | null }
+type Candidate = { session: string; raw: string; projectPath: string | null; cwd: string | null }
 
 const HEADLINES: Record<Phase, string> = {
   off: 'Switched off',
@@ -181,6 +184,7 @@ export class Engine {
   private orcaVersion: { value: string | null; at: number } | null = null
   private courier: Courier | null = null
   private authors: { list: ThreadAuthor[]; at: number } = { list: [], at: 0 }
+  private readonly botChatCache = new Map<string, { path: string; at: number; chats: Map<string, boolean> }>()
   private readonly routes = new Map<string, RouteState>()
   private readonly pollers = new Set<Promise<void>>()
   private readonly stopAll = new AbortController()
@@ -343,6 +347,7 @@ export class Engine {
       this.orcaVersion = null
       this.courier = new Courier(this.orca, this.ledger, this.now, (inboxKey) => this.activation.get(inboxKey))
       this.repos = { byId: new Map(), at: 0 }
+      this.botChatCache.clear()
       this.stopRoutes()
     }
     if (!this.orcaVersion || this.now() - this.orcaVersion.at > VERSION_EVERY_MS) {
@@ -453,7 +458,6 @@ export class Engine {
     const inbox = this.inbox!
     const orca = this.orca!
     /** `cwd`: the folder the chat's agent runs in, as its launcher registered it. */
-    type Candidate = { session: string; raw: string; projectPath: string | null; cwd: string | null }
     const candidates = new Map<string, Candidate>()
     if (this.now() - this.authors.at > AUTHORS_EVERY_MS) {
       try {
@@ -491,6 +495,7 @@ export class Engine {
     let open: Map<string, NativeSession>
     let inventorySessions: Set<string>
     const repoOf = new Map<string, string>()
+    const retained = new Map<string, NativeSession>()
     try {
       // Read here rather than through `orca.inventory()` so that each chat's repository is known too.
       const listing = await orca.call(['worktree', 'ps', '--limit', '1000'])
@@ -510,6 +515,12 @@ export class Engine {
           if (match) repoOf.set(match[1]!, tree.repoId)
         }
       }
+      const missing = [...candidates.values()].filter(({ session }) => !open.has(session) && !listed.includes(session))
+      const botChats = await this.retainedBotChats(orca, listing.worktrees as unknown[], missing)
+      for (const [session, chat] of botChats) {
+        retained.set(session, chat)
+        open.set(session, chat)
+      }
     } catch (error) {
       return { phase: 'no-orca', headline: HEADLINES['no-orca'], detail: `Orca did not list its chats (${errorText(error)}).` }
     }
@@ -525,6 +536,7 @@ export class Engine {
       return { own: realOwn, roots, repoRoot: repoPath !== null && isAbsolute(repoPath) ? await real(resolve(repoPath)) : null }
     }
     const reachable = [...candidates.values()].filter((candidate) => open.has(candidate.session))
+      .sort((a, b) => Number(retained.has(a.session)) - Number(retained.has(b.session)))
     const served: Array<Candidate & { roots: string[]; legacyRoots: string[]; repoRoot: string | null }> = []
     let outside = 0
     for (const candidate of reachable) {
@@ -560,6 +572,7 @@ export class Engine {
         existing.provider = chat.provider
         existing.bot = chat.bot
         existing.botHome = chat.bot !== null ? chat.workspacePath : null
+        existing.closedBot = retained.has(chat.session) ? chat.bot ?? undefined : undefined
         existing.roots = candidate.roots
         existing.legacyRoots = candidate.legacyRoots
         existing.repoRoot = candidate.repoRoot
@@ -584,6 +597,7 @@ export class Engine {
         provider: chat.provider,
         bot: chat.bot,
         botHome: chat.bot !== null ? chat.workspacePath : null,
+        closedBot: retained.has(chat.session) ? chat.bot ?? undefined : undefined,
         busy: chat.busy,
         blocked,
         blockedAt: this.now(),
@@ -616,6 +630,56 @@ export class Engine {
   }
 
   /**
+   * Retained bot chats are absent from worktree ps. Join the candidate's project to the
+   * bot's home, then require the exact session in that bot's chat list.
+   */
+  private async retainedBotChats(orca: OrcaCli, worktrees: unknown[], candidates: Candidate[]): Promise<Map<string, NativeSession>> {
+    const retained = new Map<string, NativeSession>()
+    if (candidates.length === 0) return retained
+    const byHome = new Map<string, Set<string>>()
+    for (const { session, projectPath } of candidates) {
+      if (!projectPath || !isAbsolute(projectPath)) continue
+      const path = await real(projectPath)
+      const sessions = byHome.get(path) ?? new Set<string>()
+      sessions.add(session)
+      byHome.set(path, sessions)
+    }
+    const homes = new Map<string, string | null>()
+    for (const tree of worktrees) {
+      if (!isRecord(tree) || (tree.hostId != null && tree.hostId !== 'local') || tree.isArchived === true ||
+          typeof tree.path !== 'string' || !isAbsolute(tree.path)) continue
+      const bot = homeBot(tree)
+      if (!bot) continue
+      const path = await real(tree.path)
+      homes.set(bot, homes.has(bot) ? null : path)
+    }
+    const eligible = [...homes].flatMap(([bot, path]) => path && byHome.has(path) &&
+      (this.projects.length === 0 || this.projects.some((folder) => isInside(folder, path))) ? [{ bot, path }] : [])
+    for (const bot of this.botChatCache.keys()) if (!homes.has(bot)) this.botChatCache.delete(bot)
+    const ambiguous = new Set<string>()
+    for (let index = 0; index < eligible.length; index += 4) {
+      const batch = await Promise.all(eligible.slice(index, index + 4).map(async ({ bot, path }) => {
+        let entry = this.botChatCache.get(bot)
+        if (!entry || entry.path !== path || this.now() - entry.at >= AUTHORS_EVERY_MS) {
+          const chats = await orca.botChats(bot).catch(() => new Map<string, boolean>())
+          entry = { path, at: this.now(), chats }
+          this.botChatCache.set(bot, entry)
+        }
+        return { bot, path, chats: entry.chats }
+      }))
+      for (const { bot, path, chats } of batch) {
+        for (const session of byHome.get(path)!) {
+          if (!chats.has(session)) continue
+          if (retained.has(session)) ambiguous.add(session)
+          retained.set(session, { session, workspacePath: path, bot, title: null, provider: null, busy: false, waiting: null, stateStartedAt: null })
+        }
+      }
+    }
+    for (const session of ambiguous) retained.delete(session)
+    return retained
+  }
+
+  /**
    * What a chat waits on the person for: a prompt in the chat (a permission or a question, read from
    * the chat once per wait), or a question its own turn asked. Null when it waits on nothing, when only
    * a child agent waits, and when the kind of prompt cannot be read (or is not read yet): no kind
@@ -636,7 +700,7 @@ export class Engine {
     })
   }
 
-  /** One chat's reply loop. Ends when the chat closes, the Inbox changes or the plugin stops. */
+  /** One chat's reply loop. Ends when the chat is no longer reachable, the Inbox changes or the plugin stops. */
   private async poll(inbox: InboxClient, route: RouteState): Promise<void> {
     const signal = AbortSignal.any([route.stop.signal, this.stopAll.signal])
     let failures = 0
@@ -660,7 +724,9 @@ export class Engine {
             // It may have waited here behind a Resume or an Open; a route stopped meanwhile begins no delivery.
             if (signal.aborted) return null
             if (this.deps.gate && !(await this.deps.gate(route.session, { id: command.id, threadId: command.thread_id }).catch(() => false))) return null
-            return courier.deliver(inbox, { session: route.session, raw: route.raw, roots: route.roots, legacyRoots: route.legacyRoots }, command)
+            return courier.deliver(inbox, {
+              session: route.session, raw: route.raw, roots: route.roots, legacyRoots: route.legacyRoots, closedBot: route.closedBot
+            }, command)
           }
           const outcome = this.deps.exclusive ? await this.deps.exclusive(route.session, gated) : await gated()
           if (signal.aborted) return

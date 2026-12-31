@@ -14,6 +14,10 @@ With either missing, the binary behaves exactly as stock Plannotator. The one ex
 In Orca mode (each item names its group of edits; see [Groups](#groups)):
 
 - **Projects** (`projects`). Projects from the Orca plugin's catalog show in the Inbox before their first message.
+- **Workspace selection** (`launch-workspace`). For a new Orca launch without a workspace pick,
+  look up the root workspace in the selected repository. When exactly one local workspace matches,
+  save its selector with the launch operation ID so a retry calls Orca with the same target. This
+  lets a repository launch when it shares its path with another workspace, such as a bot home.
 - **Connection card** (`about-card`; the route is `orca-mode`'s). Settings → About shows the Orca connection, from `GET /api/inbox/orca`. That route is a
   summary only: no tokens, session ids or native commands. Its `features` field lists what this build supports.
 - **MCP** (`orca-mode`). Every MCP connect path writes the plugin's `mcpCommand`.

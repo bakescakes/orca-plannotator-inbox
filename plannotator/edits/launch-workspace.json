@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "edits": [
+    {
+      "id": "orca-mode-import",
+      "file": "packages/server/inbox-launch-orca.ts",
+      "anchor": "import { randomUUID } from \"node:crypto\";",
+      "after": [
+        "import { orcaMode } from \"./inbox-orca-surface\";"
+      ]
+    },
+    {
+      "id": "attempt-selector",
+      "anchor": "type Attempt = { retry: string;",
+      "replace": [
+        [
+          "retry: string;",
+          "retry: string; selector?: string;"
+        ]
+      ],
+      "file": "packages/server/inbox-launch-orca.ts"
+    },
+    {
+      "id": "read-selector",
+      "anchor": "as { retry?: unknown; answered?: unknown };",
+      "replace": [
+        [
+          "retry?: unknown;",
+          "retry?: unknown; selector?: unknown;"
+        ]
+      ],
+      "file": "packages/server/inbox-launch-orca.ts"
+    },
+    {
+      "id": "restore-selector",
+      "anchor": "const attempt: Attempt = { retry: said.retry,",
+      "replace": [
+        [
+          "retry: said.retry,",
+          "retry: said.retry, ...(typeof said.selector === \"string\" && /^(?:id|path):[^\\x00-\\x1f]{1,4096}$/.test(said.selector) ? { selector: said.selector } : {}),"
+        ]
+      ],
+      "file": "packages/server/inbox-launch-orca.ts"
+    },
+    {
+      "id": "resolve-default-workspace",
+      "anchor": "const attempt = readAttempt(launch.id) ?? { retry: orcaOperationId() };",
+      "replace": [
+        [
+          "const attempt = readAttempt(launch.id) ?? { retry: orcaOperationId() };",
+          "const previous = readAttempt(launch.id);"
+        ]
+      ],
+      "after": [
+        "const attempt: Attempt = previous ?? { retry: orcaOperationId() };",
+        "const repo = orcaRepoIdOf(repos.result, launch.folder);",
+        "if (orcaMode() && !previous && repo && !launch.orca?.workspace) {",
+        "  // A bot folder and a Git checkout can share a path. Ask the selected repository for its own workspace.",
+        "  const read = await runOrca(found, [\"worktree\", \"list\", \"--repo\", `id:${repo}`, \"--environment\", \"local\", \"--json\"], { cwd: launch.folder, outputCap: ORCA_LIST_OUTPUT_CAP, timeoutMs: ORCA_READ_TIMEOUT_MS }).catch(() => null);",
+        "  const answer = read && !read.timedOut ? orcaAnswerOf(read.stdout) : null;",
+        "  const result = answer?.ok ? answer.result as { truncated?: boolean; worktrees?: { id?: unknown; path?: unknown; hostId?: unknown; isArchived?: unknown }[] } : null;",
+        "  const matches = !result?.truncated && Array.isArray(result?.worktrees) ? result.worktrees.filter((row) => row?.path === orcaPath && (row.hostId == null || row.hostId === \"local\") && row.isArchived !== true) : [];",
+        "  const id = matches.length === 1 ? matches[0]?.id : null;",
+        "  if (typeof id === \"string\" && /^[^\\x00-\\x1f]{1,4096}$/.test(id)) attempt.selector = `id:${id}`;",
+        "}",
+        "// Legacy attempts keep their original selector form. Store the chosen selector with each new operation.",
+        "if (orcaMode() && !previous && !attempt.selector && !launch.orca?.workspace) attempt.selector = `path:${orcaPath}`;"
+      ],
+      "file": "packages/server/inbox-launch-orca.ts"
+    },
+    {
+      "id": "use-saved-selector",
+      "anchor": "const args = orcaLaunchArgs(launch, agent, attempt.retry, orcaPath, prompt);",
+      "after": [
+        "if (attempt.selector) args[args.indexOf(\"--worktree\") + 1] = attempt.selector;"
+      ],
+      "file": "packages/server/inbox-launch-orca.ts"
+    }
+  ]
+}

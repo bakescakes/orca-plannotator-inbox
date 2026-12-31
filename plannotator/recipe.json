@@ -100,6 +100,15 @@
       "features": []
     },
     {
+      "name": "launch-workspace",
+      "file": "edits/launch-workspace.json",
+      "sha256": "777cb46435fd7e7cd02c8a6aeceef169682dde271cc1f70af422b7b0779ac056",
+      "required": false,
+      "features": [
+        "launch-workspace"
+      ]
+    },
+    {
       "name": "about-card",
       "file": "edits/about-card.json",
       "sha256": "2aca25bd4a94abee6d31b35d458cdd452af1c13e58e86541fe7b9fa51032f022",
@@ -141,7 +150,7 @@
     {
       "file": "modules/packages/server/inbox-orca-build.ts",
       "target": "packages/server/inbox-orca-build.ts",
-      "sha256": "543f5546cd53ae58e68bdc64b8bfc8eca0f8f087cc1fd6f8ab5a487be8360736",
+      "sha256": "df3d7ff3b1f593bb775989fddf6b91edf2470002a1b57b5a569fa002faae9f0c",
       "generated": "build-info"
     },
     {
@@ -192,6 +201,17 @@
       "run": [
         "{bun}",
         "tests/orca-agents-proof.ts"
+      ]
+    },
+    {
+      "file": "tests/orca-launch-workspace-proof.ts",
+      "target": "tests/orca-launch-workspace-proof.ts",
+      "sha256": "aa54eb11d72a76118415abb8d84a122bcaa594948b86fefbfe67987e5817eee3",
+      "group": "launch-workspace",
+      "run": [
+        "{bun}",
+        "test",
+        "./tests/orca-launch-workspace-proof.ts"
       ]
     },
     {

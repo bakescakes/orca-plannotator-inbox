@@ -220,6 +220,29 @@ test('a real Plannotator Inbox: an Orca chat sends, the person replies, the repl
     })
     assert.deepEqual(((await again.json()) as { commands: unknown[] }).commands, [])
     assert.equal(orca.sends().length, 1)
+
+    // The next reply is sent after Orca closes a retained bot chat. The Inbox still offers
+    // Reply and queues it to the original session, which only this verified reply reopens.
+    const bot = 'Importer'
+    orca.state.bots.set(SESSION, bot)
+    orca.state.homes.set(bot, project)
+    orca.state.closedBotChats.add(SESSION)
+    orca.state.sessions.delete(SESSION)
+    await engine.refresh()
+    assert.equal(orca.state.closedBotChats.has(SESSION), true)
+    const afterClose = await fetch(`${origin}/api/inbox/messages/${messageId}/reply`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ serverSession: health.serverSession, idempotency_key: 'e2e-closed', words: 'Send the receipt when it ships.' })
+    })
+    assert.equal(afterClose.status, 200, await afterClose.clone().text())
+    await until(() => engine.status().counts.delivered === 2, 'delivery to the reopened bot chat', 30_000)
+    assert.deepEqual(orca.state.calls.filter((args) => args.slice(0, 3).join(' ') === 'bot chats open'), [
+      ['bot', 'chats', 'open', `orca_session_id:${SESSION}`, '--bot', bot]
+    ])
+    assert.equal(orca.state.mail[1]?.to_handle, `orca_session_id:${SESSION}`)
+    assert.match(orca.state.mail[1]?.body ?? '', /Send the receipt when it ships\./)
+    assert.equal(orca.sends().length, 2)
     process.stderr.write(`e2e passed against Plannotator ${health.version}\n`)
   } catch (error) {
     if (stderr) process.stderr.write(`wrapper stderr:\n${stderr}\n`)
