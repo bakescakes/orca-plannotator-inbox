@@ -11,7 +11,7 @@
       ],
       "before": [
         "orcaSurface.hook({ onChange: () => tellDeliveries(false, false, true) });",
-        "const projectFolders = (rows?: readonly InboxListRow[]) => orcaSurface.markImported(stockProjectFolders(rows));"
+        "const projectFolders = (...asked: Parameters<typeof stockProjectFolders>) => orcaSurface.markImported(stockProjectFolders(...asked));"
       ]
     },
     {
