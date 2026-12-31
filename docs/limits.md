@@ -9,8 +9,9 @@ meet one of these.
   local native chat on macOS or Linux. Windows and stock builds use MCP for verified Orca posts.
   The Inbox server’s build does not determine which executable the shell runs.
 - A chat is listened for after its first Inbox message through the launcher (or when the Inbox
-  already holds a thread it wrote). A reply that arrives while the chat is closed waits in the
-  Inbox and is delivered when the chat is open again.
+  already holds a thread it wrote). For a retained bot chat, the plugin checks the bot's home
+  and exact chat ID in Orca, then reopens that chat when a verified reply is ready. Other
+  closed chats take replies when they are open again.
 - At most 64 chats are listened for at once.
 - A reply in a thread whose project is not one of the chat's folders is not delivered, even when
   the chat started that thread. It is listed under **Not delivered** and stays in the Inbox.
@@ -36,9 +37,10 @@ meet one of these.
 - Orca shows a reply in a bot's chat to the bot as a status for its information, with nothing to
   answer, and leaves it to the bot whether to act on it. The plugin sends it as it sends every
   reply; it cannot ask Orca to frame it otherwise.
-- When a chat has ended (it was closed, as a bot's earlier Home chats are), or it is a bot's and
-  bots are switched off, Orca refuses the reply and stores nothing: the panel lists it under
-  **Needs you** in those words. Orca refuses mail to a paused bot under a general error code, so
+- When Orca cannot reopen the original bot chat or refuses mail because a chat ended or bots are
+  switched off, the panel lists the reply under **Needs you**. It stays in the Inbox. For a
+  reply already listed there, **Send again** asks the plugin to try delivery. Orca refuses mail
+  to a paused bot under a general error code, so
   the plugin cannot tell that refusal from a lost answer: it reads Orca's records, finds nothing,
   and lists the reply as not known to have arrived. Nothing is sent again until you press
   **Send again**.
@@ -46,8 +48,11 @@ meet one of these.
   switched off does not stop the other from delivering, but the launcher cannot tell which
   profile a chat belongs to, so use the plugin in one profile at a time.
 - Starting new agents as Orca chats from the Inbox is Plannotator's own (0.29.9 or later: Settings
-  → Agents → **Start new agents in** → Orca), with its own limits. The plugin and the Orca build
-  do not change it.
+  → Agents → **Start new agents in** → Orca). The Orca build's `launch-workspace` feature
+  uses the exact repository workspace when it can identify one, including when a bot home and Git
+  workspace share a folder. Claude Code needs Plannotator's Claude plugin and its Inbox tool
+  enabled in the launch profile. For Gemini models, choose **Antigravity** and start it in the
+  background from the Inbox.
 - The Orca build is downloaded from this repository's GitHub releases only. Without a connection
   the build already installed (or your own Plannotator) stays in use.
 - Between a Plannotator release and its Orca build (minutes to hours), an Inbox you update runs

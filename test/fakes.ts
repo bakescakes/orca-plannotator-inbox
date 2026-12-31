@@ -238,6 +238,8 @@ export function fakeOrca(options: { sessions?: string[]; deliverAtOnce?: boolean
     bots: new Map<string, string>(),
     /** A bot's home folder, by the bot's name, in place of `/bots/home-<n>`. */
     homes: new Map<string, string>(),
+    closedBotChats: new Set<string>(),
+    loseReopenAnswer: false,
     /** Orca refuses every send with this error, having stored nothing (as for a closed chat or a paused bot). */
     refusal: null as null | { code: string; message: string },
     /**
@@ -269,6 +271,16 @@ export function fakeOrca(options: { sessions?: string[]; deliverAtOnce?: boolean
     state.envs.push(execOptions.env)
     const command = args.slice(0, 2).join(' ')
     if (args[0] === 'status') return ok({ runtime: { reachable: state.reachable, appVersion: '1.4.300' } })
+    if (command === 'bot chats') {
+      const bot = option(args, '--bot')
+      if (args[2] === 'open') {
+        const session = args[3]!.replace(/^orca_session_id:/, '')
+        if (state.bots.get(session) !== bot || !state.closedBotChats.delete(session)) return refuse('invalid_argument')
+        state.sessions.add(session)
+        return state.loseReopenAnswer ? { code: 1, stdout: '' } : ok({})
+      }
+      return ok({ bot, chats: [...state.bots].filter(([, owner]) => owner === bot).map(([id]) => ({ id, closed: state.closedBotChats.has(id) })) })
+    }
     if (command === 'worktree ps') {
       const agents = [...state.sessions].map((session, index) => ({
         paneKey:

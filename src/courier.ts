@@ -21,7 +21,7 @@ export type Outcome = 'acknowledged' | 'queued' | 'deferred' | 'blocked' | 'reje
  * The chat a reply goes to. `roots` are the chat's own folders (its worktree, its repository root,
  * the folder its agent runs in), when known: a reply's thread must belong to one of them.
  */
-export type Route = { session: string; raw: string; roots?: readonly string[]; legacyRoots?: readonly string[] }
+export type Route = { session: string; raw: string; roots?: readonly string[]; legacyRoots?: readonly string[]; closedBot?: string }
 /** What the checks on a reply's source found. */
 export type Verdict = { kind: 'deliver'; legacy?: true } | { kind: 'early' } | { kind: 'refuse'; reason: string }
 
@@ -230,6 +230,10 @@ export class Courier {
       }
     }
     if (row.state === 'prepared') {
+      if (route.closedBot && !(await this.orca.reopenBotChat(route.closedBot, route.session).catch(() => false))) {
+        await this.ledger.update(key, { state: 'blocked', error: 'Orca could not confirm that the original bot chat reopened. The reply is still in the Inbox.' })
+        return 'blocked'
+      }
       row = await this.ledger.update(key, { state: 'sending' })
       try {
         const message = await this.orca.send(envelope, row.request)

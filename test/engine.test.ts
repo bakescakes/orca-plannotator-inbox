@@ -66,6 +66,37 @@ test('a reply for a registered open chat is delivered and acknowledged', async (
   assert.equal((await t.heartbeat()).delivering, false, 'stopping says so')
 })
 
+test('a verified reply reopens only its retained bot chat, even if Orca loses the open response', async () => {
+  const t = await setup({ sessions: [] })
+  const other = 'other_closed_chat'
+  const bot = 'Lighthouse Keeper'
+  t.orca.state.bots.set(SESSION, bot)
+  t.orca.state.bots.set(other, bot)
+  t.orca.state.homes.set(bot, '/work/project')
+  t.orca.state.closedBotChats.add(SESSION)
+  t.orca.state.closedBotChats.add(other)
+  t.orca.state.loseReopenAnswer = true
+  t.inbox.state.details.set('thr_1', threadAnswer('thr_1', '/work/project', [
+    agentMessage('msg_wrong_chat', other),
+    personMessage('msg_wrong', 'msg_wrong_chat'),
+    agentMessage('msg_asked', SESSION),
+    personMessage('msg_correct', 'msg_asked')
+  ]))
+  t.inbox.state.queue.set(SESSION, [reply('msg_wrong'), reply('msg_correct')])
+  t.engine.start()
+  try {
+    await until(() => t.inbox.state.acknowledged.length === 1, 'delivery to the reopened chat')
+    assert.deepEqual(t.orca.state.calls.filter((args) => args.slice(0, 3).join(' ') === 'bot chats open'), [
+      ['bot', 'chats', 'open', `orca_session_id:${SESSION}`, '--bot', bot]
+    ])
+    assert.equal(t.orca.sends().length, 1)
+    assert.equal(t.orca.state.closedBotChats.has(other), true)
+    assert.equal(t.engine.status().counts.rejected, 1)
+  } finally {
+    await t.engine.stop()
+  }
+})
+
 test('hostless posts require the private registration for this Inbox and an unambiguous native session', async () => {
   for (const mode of ['exact', 'other Inbox', 'ambiguous'] as const) {
     const t = await setup({ register: [] })

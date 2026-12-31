@@ -565,6 +565,29 @@ export class OrcaCli {
     return parseRepoList(await this.call(['repo', 'list'], 12_000))
   }
 
+  /** Retained chats Orca identifies as belonging to one local bot. */
+  async botChats(bot: string): Promise<Map<string, boolean>> {
+    const result = await this.call(['bot', 'chats', '--bot', bot, '--all'], 4_000)
+    if (result.bot !== bot || !Array.isArray(result.chats)) throw new OrcaContractError('Orca did not identify the bot’s chats.')
+    const chats = new Map<string, boolean>()
+    for (const chat of result.chats) {
+      const session = isRecord(chat) ? canonicalSession(chat.id) : null
+      if (!session || !isRecord(chat) || typeof chat.closed !== 'boolean' || chats.has(session)) {
+        throw new OrcaContractError('Orca listed the bot’s chats in an unknown shape.')
+      }
+      chats.set(session, chat.closed)
+    }
+    return chats
+  }
+
+  /** Reopen that exact retained chat without focusing it. Read back the same chat on a lost answer. */
+  async reopenBotChat(bot: string, session: string): Promise<boolean> {
+    const closed = (await this.botChats(bot)).get(session)
+    if (closed !== true) return closed === false
+    await this.call(['bot', 'chats', 'open', `orca_session_id:${session}`, '--bot', bot], 12_000).catch(() => null)
+    return (await this.botChats(bot)).get(session) === false
+  }
+
   /**
    * Queues one mail for a chat. `requestId` makes a repeat replay the first result.
    *
